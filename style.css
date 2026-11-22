@@ -322,3 +322,11 @@ a.btn{text-decoration:none;display:inline-block}
 .sdb-m{grid-column:1 / -1;font-size:.85rem;color:var(--muted)}
 /* 역본 각주 (새번역 등) */
 .vnote{display:block;margin-top:4px;font-size:.78em;color:var(--muted);line-height:1.5}
+
+/* 원어 번호가 붙은 한글 성경 */
+.kst{margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.kst-h{margin:0 0 4px;font-size:.75rem;font-weight:700;letter-spacing:.04em;color:var(--accent)}
+.kst-t{margin:0;font-family:var(--f-ko);line-height:2.1}
+.ks{font:inherit;color:inherit;background:none;border:0;border-bottom:1px dotted var(--muted);padding:0 1px;cursor:pointer}
+.ks sup{font-size:.6em;color:var(--muted);margin-left:1px}
+.ks:active,.ks:hover{color:var(--accent);border-bottom-color:var(--accent)}

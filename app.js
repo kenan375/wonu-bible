@@ -396,7 +396,7 @@ async function togglePanel(article, tool, key, forceOpen) {
         const cls = "w" + (w[6] === 2 ? " var" : "") + (w[6] === 1 ? " ttl" : "");
         h += `<button class="${cls}" type="button" data-w="${i}">${w[6] === 2 ? "[" + esc(w[0]) + "]" : esc(w[0])}<span class="kp">${esc(korOf(w, b))}</span><span class="g">${esc(koOr(koWord(w, b), w[2]))}</span></button>`;
       }
-      div.innerHTML = h + `</div>` + await sdbHTML(b, c, v);
+      div.innerHTML = await kstHTML(b, c, v) + h + `</div>` + await sdbHTML(b, c, v);
     }
   } else if (tool === "comm") {
     div.innerHTML = await commPanelHTML(b, c, v);
@@ -828,8 +828,8 @@ async function showSettings() {
     <div class="progress" hidden id="impProg"><span></span></div><p class="small" id="impMsg"></p>
     ${meta ? `<div><button class="btn plain" type="button" data-act="delkor">이 역본 지우기</button></div>` : ""}</div>
   <div class="card"><h3>한국어 주석 · 원전분해</h3>
-    <p class="hint">갖고 계신 주석 파일(.cdb)이나 원전분해 파일(.sdb)을 고르세요. 여러 개를 한꺼번에 골라도 됩니다. 이 기기 안에만 저장됩니다. 주석은 '주' 버튼과 카테타 패드에, 원전분해는 원어(א·α) 버튼에 나옵니다.</p>
-    ${UCOMMS.length ? `<div class="list">${UCOMMS.map(u => `<div class="row"><b>${esc(u.name)}</b><span class="small">${u.kind === "sdb" ? "원전분해" : "주석"} · ${u.count.toLocaleString()}개</span><button class="linklike" type="button" data-delcomm="${esc(u.id)}">지우기</button></div>`).join("")}</div>` : ""}
+    <p class="hint">갖고 계신 주석 파일(.cdb)이나 원전분해 파일(.sdb)을 고르세요. 여러 개를 한꺼번에 골라도 됩니다. 이 기기 안에만 저장됩니다. 주석은 '주' 버튼과 카테타 패드에, 원전분해와 원어 번호 성경은 원어(א·α) 버튼에 나옵니다.</p>
+    ${UCOMMS.length ? `<div class="list">${UCOMMS.map(u => `<div class="row"><b>${esc(u.name)}</b><span class="small">${u.kind === "sdb" ? "원전분해" : u.kind === "kst" ? "원어 번호 성경" : "주석"} · ${u.count.toLocaleString()}개</span><button class="linklike" type="button" data-delcomm="${esc(u.id)}">지우기</button></div>`).join("")}</div>` : ""}
     <input type="file" id="commFile" multiple accept=".cdb,.sdb,application/octet-stream">
     <div class="progress" hidden id="cmProg"><span></span></div><p class="small" id="cmMsg"></p></div>
   <div class="card"><h3>다른 역본 추가</h3>
@@ -939,7 +939,12 @@ async function importComm(file) {
       if (cb && cc && cv && ct) { found = { t, cb, cc, cv, ct }; break; }
     }
     if (!found) { db.close(); throw new Error("책·장·절·내용 표를 찾지 못했습니다."); }
-    const kind = /\.sdb$/i.test(file.name) ? "sdb" : "cdb";
+    let kind = /\.sdb$/i.test(file.name) ? "sdb" : "cdb";
+    if (kind === "sdb") {
+      // 원전분해("[단어] (기본 <WH…>") 와 한글 성경에 번호만 붙은 것("태초에<WH7225>")을 구별
+      const smp = (db.exec(`select "${found.ct}" from "${found.t}" where "${found.cb}"=1 limit 20`)[0]?.values || []).map(r => String(r[0])).join("\n");
+      if (!/\(기본\s*<W/.test(smp) && /<W[HG]\d+>/.test(smp)) kind = "kst";
+    }
     const id = "c" + Date.now().toString(36);
     let count = 0;
     for (let bn = 1; bn <= 66; bn++) {
@@ -992,14 +997,14 @@ const PADS = {
 };
 const loadLxx = b => getJSON(`data/lxx/${String(b).padStart(2, "0")}.json`);
 
-const APP_VER = "18";
+const APP_VER = "19";
 function showMenu() {
   const items = [["home", "⌂", "본문 (홈)"], ["inter", "≡", "인터리니어 패드"], ["tts", "♪", "TTS 패드"], ["copy", "✍", "필사 패드"], ["kateta", "❝", "카테타 패드 (주석)"], ["names", "☺", "인물·지명 사전"], ["cards", "▣", "암송 카드"], ["osearch", "ℵ", "원어로 찾기"],
     ["plan", "▦", "연간 읽기표"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
   const h = `<nav class="menu">${items.map(([k, i, n]) => `<button type="button" class="${state.pad === k ? "cur" : ""}" data-pad="${k}"><span class="mi">${i}</span>${n}</button>`).join("")}
     <hr><button type="button" data-act="settings"><span class="mi">⚙</span>설정</button></nav>
     <p class="small">원어: STEPBible.org · 70인역: Swete (First1KGreek) · 관주: OpenBible.info · 영어: KJV · 주석: Free Use Bible API</p>
-    <p class="small">앱 버전 ${APP_VER} (한국어 주석 파일 불러오기)</p>`;
+    <p class="small">앱 버전 ${APP_VER} (원어 번호 성경)</p>`;
   openSheet("원어서재", h, { side: true });
 }
 function setPad(p) {
@@ -1075,6 +1080,24 @@ async function sdbHTML(b, c, v) {
         <span class="sdb-sub"><button class="linklike" type="button" data-lex="${esc(s)}">${esc(lem)} ${esc(pron)} · ${esc(s)}</button> · ${esc(morph)}</span></div>`;
     }).join("");
     h += `<details class="sdb" open><summary>${esc(u.name)}</summary>${rows}</details>`;
+  }
+  return h;
+}
+// 원어 번호가 붙은 한글 성경(.sdb, 예: "태초에<WH7225>"): 한글 낱말을 누르면 그 원어 사전이 열린다
+async function kstHTML(b, c, v) {
+  let h = "";
+  for (const u of UCOMMS.filter(u => u.kind === "kst")) {
+    let raw = ""; try { const d = await idb.get("vtext", `c_${u.id}:${b}`); raw = d && d[c] && d[c][v] || ""; } catch {}
+    if (!raw) continue;
+    let out = "", last = 0, m; const re = /([^<]*?)<W([HG])(\d+)>/g;
+    while ((m = re.exec(raw))) {
+      last = re.lastIndex;
+      const word = m[1].trim(), n = +m[3];
+      if (!word) continue;
+      out += n ? `<button class="ks" type="button" data-lex="${m[2]}${String(n).padStart(4, "0")}">${esc(word)}<sup>${m[2]}${n}</sup></button> ` : `${esc(word)} `;
+    }
+    out += esc(raw.slice(last).replace(/<[^>]+>/g, ""));
+    h += `<div class="kst"><p class="kst-h">${esc(u.name)} · 낱말을 누르면 원어 사전</p><p class="kst-t">${out}</p></div>`;
   }
   return h;
 }
