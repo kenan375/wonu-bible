@@ -330,3 +330,4 @@ a.btn{text-decoration:none;display:inline-block}
 .ks{font:inherit;color:inherit;background:none;border:0;border-bottom:1px dotted var(--muted);padding:0 1px;cursor:pointer}
 .ks sup{font-size:.6em;color:var(--muted);margin-left:1px}
 .ks:active,.ks:hover{color:var(--accent);border-bottom-color:var(--accent)}
+.warn{color:#e08a7a;font-size:.88rem;margin:4px 0}

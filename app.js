@@ -820,8 +820,13 @@ async function copyMarkdown() {
 // ---------- 설정 · 불러오기 ----------
 async function showSettings() {
   const meta = (await idb.get("meta", "kor")) || null;
+  // 실제로 들어 있는 본문을 보여 줘서, 다른 번역 파일이 잘못 들어갔는지 바로 알 수 있게
+  let sample = ""; if (meta) { try { const g = await loadKor(1); sample = g && g[1] && g[1][1] ? g[1][1].x : ""; } catch {} }
   const h = `<div class="card"><h3>내 성경 파일 (기본 역본)</h3>
-    ${meta ? `<p><b>${esc(meta.label || "개역개정")}</b> · ${meta.count.toLocaleString()}절 · ${new Date(meta.at).toLocaleDateString("ko-KR")} 불러옴</p>` : `<p>아직 불러온 파일이 없습니다. 지금은 개역한글(1961)로 보입니다.</p>`}
+    ${meta ? `<p><b>${esc(meta.label || "개역개정")}</b> · ${meta.count.toLocaleString()}절 · ${new Date(meta.at).toLocaleDateString("ko-KR")} 불러옴</p>
+      <p class="small">파일 이름: ${esc(meta.name || "")}</p>
+      ${sample ? `<p class="small">창세기 1:1 → ${esc(sample)}</p>` : ""}
+      ${/하느님/.test(sample) ? `<p class="warn">이 파일은 개역개정이 아닌 것 같습니다(‘하느님’ 표기). 아래에서 개역개정 파일을 다시 골라 주세요.</p>` : ""}` : `<p>아직 불러온 파일이 없습니다. 지금은 개역한글(1961)로 보입니다.</p>`}
     <p class="hint">갖고 계신 성경 파일(.bdb, SQLite 형식)을 고르세요. 이 기기 안에만 저장되고 인터넷으로 보내지지 않습니다. 맥락 검색은 이 역본을 씁니다.</p>
     <label class="field"><span class="small">역본 이름</span><input type="text" id="impName" value="${esc(meta && meta.label || "개역개정")}"></label>
     <input type="file" id="bdbFile" accept=".bdb,.db,.sqlite,.sqlite3,application/octet-stream">
@@ -892,6 +897,10 @@ async function importBdb(file, target = "my", label0 = "") {
     bar.style.width = "70%"; msg.textContent = `${count.toLocaleString()}절을 저장하는 중…`;
     const label = label0 || ($("#" + pre + "Name")?.value || "").trim() || (target === "my" ? "개역개정" : file.name.replace(/\.[^.]+$/, ""));
     if (target === "my") {
+      let hn = 0; for (const bk of Object.values(byBook)) for (const ch of Object.values(bk)) for (const o of Object.values(ch)) if (o.x.includes("하느님")) hn++;
+      if (hn > 50 && /개역/.test(label) && !confirm(`이 파일은 ‘하느님’ 표기가 ${hn}절에 있어 개역개정이 아닌 것 같습니다(공동번역 등).\n그래도 '${label}' 자리에 넣을까요?`)) {
+        msg.textContent = "취소했습니다. 개역개정 파일을 다시 골라 주세요."; bar.style.width = "0"; return;
+      }
       await idb.clear("kor");
       for (const bn of Object.keys(byBook)) await idb.put("kor", +bn, byBook[bn]);
       await idb.put("meta", "kor", { name: file.name, label, count, at: Date.now() });
@@ -997,7 +1006,7 @@ const PADS = {
 };
 const loadLxx = b => getJSON(`data/lxx/${String(b).padStart(2, "0")}.json`);
 
-const APP_VER = "19";
+const APP_VER = "20";
 function showMenu() {
   const items = [["home", "⌂", "본문 (홈)"], ["inter", "≡", "인터리니어 패드"], ["tts", "♪", "TTS 패드"], ["copy", "✍", "필사 패드"], ["kateta", "❝", "카테타 패드 (주석)"], ["names", "☺", "인물·지명 사전"], ["cards", "▣", "암송 카드"], ["osearch", "ℵ", "원어로 찾기"],
     ["plan", "▦", "연간 읽기표"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
