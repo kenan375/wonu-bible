@@ -306,7 +306,7 @@ async function drawList(scrollKey) {
   if (false) h += `<div class="notice"><b>개역개정 본문이 아직 없습니다.</b><span>설정(☰)에서 갖고 계신 성경 파일(.bdb)을 한 번 불러오면 한글 본문이 나옵니다. 파일은 이 휴대폰 안에만 저장됩니다. 그 전에는 영어(KJV)로 보여 드립니다.</span><div><button class="btn" type="button" data-act="settings">파일 불러오기</button></div></div>`;
   if (state.mode === "chapter") { const n = slogFor(state.b, state.c).length; h += `<div class="headband"><span>${esc(BOOKS[state.b-1][0])} ${state.c}장</span>${n ? `<button class="hb-btn" type="button" data-act="slogChap">📋 사용 ${n}회</button>` : "<span>#</span>"}</div>`; }
   else h += `<div class="headband"><span>${list.length}절</span>${list.length >= 2 && list.length <= 15 ? `<button class="hb-btn" type="button" data-act="studyList">이 구간 연구 노트</button>` : "<span>#</span>"}</div>`;
-  if (state.pad === "kateta") h += `<div class="kateta-top">${commChips(curComm(), "pad")}${isUserComm(curComm()) ? "" : `<p class="small">영어 주석은 인터넷에서 불러와 한국어로 번역합니다. 한 번 본 장은 휴대폰에 저장됩니다.</p>`}</div>`;
+  if (state.pad === "kateta") h += `<div class="kateta-top">${commChips(curComm(), "pad")}${isUserComm(curComm()) ? "" : isKoComm(curComm()) ? `<p class="small">${esc(KO_COMMS[curComm()])}. 인터넷 없이도 보입니다.</p>` : `<p class="small">영어 주석은 인터넷에서 불러와 한국어로 번역합니다. 한 번 본 장은 휴대폰에 저장됩니다.</p>`}</div>`;
   h += `<div class="list-wrap">`;
   let lastBook = 0;
   for (const [b, c, v] of list) {
@@ -1086,7 +1086,7 @@ function setPad(p) {
 
 // ---------- 카테타 패드 (영어 주석, Free Use Bible API에서 온라인으로 불러옴) ----------
 const COMMS = [
-  ["john-gill", "존 길", "Gill"], ["john-calvin", "칼빈", "Calvin"], ["matthew-henry", "매튜 헨리", "Henry"],
+  ["john-gill", "존 길", "Gill"], ["john-calvin", "칼빈", "Calvin"], ["calvin-ko", "칼빈 (한글)", "Calvin-KO"], ["matthew-henry", "매튜 헨리", "Henry"],
   ["adam-clarke", "아담 클라크", "Clarke"], ["jamieson-fausset-brown", "JFB", "JFB"], ["keil-delitzsch", "카일-델리취 (구약)", "K&D"]
 ];
 const USFM = "GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV".split(" ");
@@ -1095,6 +1095,10 @@ const allComms = () => [...UCOMMS.filter(u => u.kind === "cdb").map(u => ["u:" +
 const commName = id => (allComms().find(x => x[0] === id) || ["", id])[1];
 const curComm = () => { const s = store.get("comm", null), all = allComms(); return all.some(x => x[0] === s) ? s : all[0][0]; };
 const isUserComm = id => String(id).startsWith("u:");
+// 원어서재가 직접 한국어로 옮긴 주석 (저장소 data/comm/에 들어 있어 인터넷 없이도 보임)
+const KO_COMMS = { "calvin-ko": "칼빈 로마서 주석(John Owen 영역 1849, 퍼블릭 도메인)을 원어서재에서 한국어로 옮김" };
+const isKoComm = id => !!KO_COMMS[id];
+const isLocalComm = id => isUserComm(id) || isKoComm(id);
 
 // 주석 본문 조각(문자열, {text}, {content:[...]}, 줄바꿈 등)을 글자로 이어 붙인다
 function flat(x) {
@@ -1112,6 +1116,12 @@ async function loadComm(id, b, c) {
   const key = `${id}/${b}/${c}`;
   if (commCache.has(key)) return commCache.get(key);
   const p = (async () => {
+    if (isKoComm(id)) {
+      const r = await fetch(`data/comm/${id}/${String(b).padStart(2, "0")}/${c}.json`);
+      if (!r.ok) return { none: true, notYet: true };
+      const j = await r.json();
+      return { intro: "", v: j.v || {}, html: true };
+    }
     if (isUserComm(id)) {
       const d = await idb.get("vtext", `c_${id.slice(2)}:${b}`);
       return d && d[c] ? { intro: "", v: d[c], html: true } : { none: true };
@@ -1178,7 +1188,7 @@ function commChips(sel, scope) {
   const on = store.get("commAutoKo", true);
   return `<div class="chips comm-chips" role="group" aria-label="주석 선택">${allComms().map(([id, ko]) =>
     `<button class="chip" type="button" data-comm="${id}" data-scope="${scope}" aria-pressed="${id === sel}">${esc(ko)}</button>`).join("")}
-    ${isUserComm(sel) ? "" : `<button class="chip tr-chip" type="button" data-act="commAutoKo" aria-pressed="${on}">${on ? "자동 번역 켜짐" : "자동 번역 꺼짐"}</button>`}</div>`;
+    ${isLocalComm(sel) ? "" : `<button class="chip tr-chip" type="button" data-act="commAutoKo" aria-pressed="${on}">${on ? "자동 번역 켜짐" : "자동 번역 꺼짐"}</button>`}</div>`;
 }
 const gtrans = t => `https://translate.google.com/?sl=en&tl=ko&op=translate&text=${encodeURIComponent(t.slice(0, 4500))}`;
 // 불러온 주석의 서식: 굵게·기울임·밑줄·줄바꿈·글자색만 살리고 나머지는 글자로 보여 준다
@@ -1291,7 +1301,7 @@ async function commPanelHTML(b, c, v) {
     const hit = !ch.none && commFor(ch, v);
     h += hit ? commBlock(name, `${BOOKS[b-1][1]} ${c}:${hit.from}`, hit.text, hit.shared, ch.html) : `<p class="small">${esc(name)} 주석에는 이 절(또는 이 책)에 대한 내용이 없습니다. 다른 주석을 골라 보세요.</p>`;
   } catch (e) {
-    if (isUserComm(id)) { h += `<p class="small">주석을 읽지 못했습니다: ${esc(e.message || "")}</p>`; return h; }
+    if (isLocalComm(id)) { h += `<p class="small">주석을 읽지 못했습니다: ${esc(e.message || "")}</p>`; return h; }
     h += `<p class="small">주석은 인터넷에서 불러옵니다. 연결을 확인한 뒤 다시 눌러 주세요. 한 번 본 장은 이 휴대폰에 저장되어 인터넷 없이도 보입니다.</p>`;
   }
   return h;
@@ -1301,7 +1311,7 @@ async function katetaHTML(b, c, v) {
   const id = curComm(), name = commName(id);
   try {
     const ch = await loadComm(id, b, c);
-    if (ch.none) return v === 1 ? `<p class="small">${esc(name)} 주석은 ${esc(BOOKS[b-1][0])}을(를) 다루지 않습니다.</p>` : "";
+    if (ch.none) return v === 1 ? `<p class="small">${esc(name)} 주석은 ${ch.notYet ? `${esc(BOOKS[b-1][0])} ${c}장이 아직 번역되지 않았습니다. 지금은 로마서 1장이 있습니다.` : `${esc(BOOKS[b-1][0])}을(를) 다루지 않습니다.`}</p>` : "";
     const intro = v === 1 && ch.intro ? commBlock(name, `${BOOKS[b-1][1]} ${c}장 서론`, ch.intro) : "";
     return intro + (ch.v[v] ? commBlock(name, `${BOOKS[b-1][1]} ${c}:${v}`, ch.v[v], false, ch.html) : "");
   } catch {
