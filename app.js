@@ -216,7 +216,7 @@ const state = {
   fs: store.get("fs", 20), gloss: store.get("gloss", false), kor: store.get("kor", true),
   allOrig: store.get("allOrig", false), allEn: store.get("allEn", false),
   theme: store.get("theme", "dark"), pad: store.get("pad", "home"),
-  hasKor: false, notes: new Map(), marks: new Set(),
+  hasKor: false, notes: new Map(), marks: new Set(), hls: {}, slog: [],
   ver: store.get("ver", ""), cmp: store.get("cmp", "kjv"),
   list: [],          // 지금 화면에 보이는 절 [b,c,v]
   mode: "chapter",   // chapter | range | refs
@@ -293,7 +293,7 @@ async function drawList(scrollKey) {
   let h = "";
   if (!state.hasKor && !store.get("hideKorNotice", false)) h += `<div class="notice"><b>지금은 개역한글(1961)로 보여 드립니다.</b><span>개역개정 파일(.bdb)이 있으면 설정(☰)에서 한 번 불러오세요. 이 휴대폰 안에만 저장됩니다.</span><div class="row"><button class="btn" type="button" data-act="settings">파일 불러오기</button><button class="btn plain" type="button" data-act="hideKorNotice">닫기</button></div></div>`;
   if (false) h += `<div class="notice"><b>개역개정 본문이 아직 없습니다.</b><span>설정(☰)에서 갖고 계신 성경 파일(.bdb)을 한 번 불러오면 한글 본문이 나옵니다. 파일은 이 휴대폰 안에만 저장됩니다. 그 전에는 영어(KJV)로 보여 드립니다.</span><div><button class="btn" type="button" data-act="settings">파일 불러오기</button></div></div>`;
-  if (state.mode === "chapter") h += `<div class="headband"><span>${esc(BOOKS[state.b-1][0])} ${state.c}장</span><span>#</span></div>`;
+  if (state.mode === "chapter") { const n = slogFor(state.b, state.c).length; h += `<div class="headband"><span>${esc(BOOKS[state.b-1][0])} ${state.c}장</span>${n ? `<button class="hb-btn" type="button" data-act="slogChap">📋 사용 ${n}회</button>` : "<span>#</span>"}</div>`; }
   else h += `<div class="headband"><span>${list.length}절</span>${list.length >= 2 && list.length <= 15 ? `<button class="hb-btn" type="button" data-act="studyList">이 구간 연구 노트</button>` : "<span>#</span>"}</div>`;
   if (state.pad === "kateta") h += `<div class="kateta-top">${commChips(curComm(), "pad")}${isUserComm(curComm()) ? "" : `<p class="small">영어 주석은 인터넷에서 불러와 한국어로 번역합니다. 한 번 본 장은 휴대폰에 저장됩니다.</p>`}</div>`;
   h += `<div class="list-wrap">`;
@@ -309,7 +309,7 @@ async function drawList(scrollKey) {
     const xn = xrefs[b] && xrefs[b][c] && xrefs[b][c][v] ? xrefs[b][c][v].length : 0;
     const ot = isOT(b);
     const prefix = multiBook || state.mode !== "chapter" ? `${BOOKS[b-1][1]} ${c}:${v}` : `${c}:${v}`;
-    h += `<article class="verse" id="r${key}" data-k="${key}">
+    h += `<article class="verse${state.hls[key] ? " mk-" + state.hls[key] : ""}" id="r${key}" data-k="${key}">
       <div class="vrow"><div class="vtext">${title ? `<span class="ps-title">${esc(title)}</span>` : ""}<span class="vref">${prefix}</span>${th}${k && k.n ? `<span class="vnote">${esc(k.n)}</span>` : ""}${state.reasons && state.reasons.get(key) ? `<span class="why">${state.reasons.get(key).slice(0, 4).map(r => `<i>${esc(r)}</i>`).join("")}</span>` : ""}</div>
       <div class="vside"><span class="vnum">${v}</span><button class="enbtn" type="button" data-tool="en" data-k="${key}" aria-pressed="false" aria-label="대조 역본">${esc(verName(state.cmp, true)).slice(0, 3)}</button></div></div>
       <div class="vtools">
@@ -318,7 +318,7 @@ async function drawList(scrollKey) {
         <button class="vt xr" type="button" data-tool="xref" data-k="${key}" aria-pressed="false" aria-label="관주">🔗<small>${xn || ""}</small></button>
         <button class="vt cm" type="button" data-tool="comm" data-k="${key}" aria-pressed="false" aria-label="주석">주</button>
         <button class="vt nt${state.notes.has(key) ? " has" : ""}" type="button" data-tool="note" data-k="${key}" aria-label="노트">✎</button>
-        <button class="vt nt${state.marks.has(key) ? " has" : ""}" type="button" data-tool="mark" data-k="${key}" aria-label="북마크">⚑</button>
+        <button class="vt nt${state.marks.has(key) || state.hls[key] ? " has" : ""}" type="button" data-tool="mark" data-k="${key}" aria-label="북마크 · 형광펜 · 암송">⚑</button>
         <button class="vt cp" type="button" data-tool="tts" data-k="${key}" aria-label="읽어주기">▶</button>
         <button class="vt cp" type="button" data-tool="copy" data-k="${key}" aria-label="복사">#</button>
         <button class="vt st" type="button" data-tool="study" data-k="${key}" aria-label="본문 연구 노트">연구</button>
@@ -483,6 +483,8 @@ async function showWord(i) {
 async function loadNotes() {
   state.notes = new Map((await idb.all("notes")).map(([k, v]) => [k, v]));
   state.marks = new Set(((await idb.get("meta", "marks")) || []));
+  state.hls = (await idb.get("meta", "hls")) || {};
+  state.slog = (await idb.get("meta", "slog")) || [];
 }
 async function showNote(key, append) {
   const [b, c, v] = fromKey(key);
@@ -499,7 +501,8 @@ async function showNote(key, append) {
 }
 function markTools() {
   document.querySelectorAll('[data-tool="note"]').forEach(el => el.classList.toggle("has", state.notes.has(+el.dataset.k)));
-  document.querySelectorAll('[data-tool="mark"]').forEach(el => el.classList.toggle("has", state.marks.has(+el.dataset.k)));
+  document.querySelectorAll('[data-tool="mark"]').forEach(el => el.classList.toggle("has", state.marks.has(+el.dataset.k) || !!state.hls[+el.dataset.k]));
+  document.querySelectorAll(".verse").forEach(el => { const c = state.hls[+el.dataset.k]; el.className = el.className.replace(/\s*mk-\w/g, "") + (c ? " mk-" + c : ""); });
 }
 async function saveNote(key) {
   const text = $("#noteText").value.trim();
@@ -517,17 +520,43 @@ async function toggleMark(key) {
   await idb.put("meta", "marks", [...state.marks]);
   markTools(); toast(state.marks.has(key) ? "북마크했습니다" : "북마크를 뺐습니다");
 }
+// ---------- 형광펜 (절마다 색 하나) ----------
+const HLS = [["y", "노랑"], ["g", "초록"], ["b", "파랑"], ["p", "분홍"]];
+const hlName = c => (HLS.find(x => x[0] === c) || ["", ""])[1];
+async function setHl(key, color) {
+  if (!color || state.hls[key] === color) delete state.hls[key]; else state.hls[key] = color;
+  await idb.put("meta", "hls", state.hls);
+  markTools(); toast(state.hls[key] ? `${hlName(state.hls[key])} 형광펜을 칠했습니다` : "형광펜을 지웠습니다");
+}
+// ⚑ 버튼: 북마크 · 형광펜 · 구절 암송을 한곳에서
+async function showMarkSheet(key) {
+  const [b, c, v] = fromKey(key);
+  const k = await korText(b, c, v);
+  const cur = state.hls[key], inCard = myVCards().includes(key);
+  const h = `${k ? `<p class="mk-prev${cur ? " mk-" + cur : ""}">${esc(k.x)}</p>` : ""}
+    <div class="card"><h3>형광펜</h3><div class="hl-row">${HLS.map(([id, n]) => `<button class="hl-dot mk-${id}" type="button" data-hl="${key}:${id}" aria-pressed="${cur === id}">${n}</button>`).join("")}${cur ? `<button class="btn plain" type="button" data-hl="${key}:">지우기</button>` : ""}</div></div>
+    <div class="actions"><button class="btn${state.marks.has(key) ? " ghost" : ""}" type="button" data-markt="${key}">${state.marks.has(key) ? "북마크 빼기" : "⚑ 북마크"}</button>
+    <button class="btn ghost" type="button" data-vcard="${key}" ${inCard ? "disabled" : ""}>${inCard ? "암송 카드에 있음" : "▣ 암송 카드에 담기"}</button></div>`;
+  openSheet(refStr(b, c, v), h);
+}
 async function showNotes(tab) {
   tab = tab || "notes";
   const notes = [...state.notes.entries()].sort((a, b) => a[0] - b[0]);
   const marks = [...state.marks].sort((a, b) => a - b);
-  let h = `<div class="chips"><button class="chip" type="button" data-ntab="notes" aria-pressed="${tab === "notes"}">노트 ${notes.length}</button><button class="chip" type="button" data-ntab="marks" aria-pressed="${tab === "marks"}">북마크 ${marks.length}</button></div>`;
+  const hls = Object.keys(state.hls).map(Number).sort((a, b) => a - b);
+  let h = `<div class="chips"><button class="chip" type="button" data-ntab="notes" aria-pressed="${tab === "notes"}">노트 ${notes.length}</button><button class="chip" type="button" data-ntab="marks" aria-pressed="${tab === "marks"}">북마크 ${marks.length}</button><button class="chip" type="button" data-ntab="hls" aria-pressed="${tab === "hls"}">형광펜 ${hls.length}</button></div>`;
   if (tab === "notes") {
     h += `<div class="actions"><button class="btn" type="button" data-act="export" ${notes.length ? "" : "disabled"}>말씀서재로 내보내기 (.md)</button><button class="btn ghost" type="button" data-act="copymd" ${notes.length ? "" : "disabled"}>마크다운 복사</button></div>`;
     if (!notes.length) h += `<p class="hint">아직 노트가 없습니다. 절 아래 ✎를 누르면 메모를 남길 수 있습니다.</p>`;
     else if (Date.now() - store.get("lastBackup", 0) > 14 * 86400000) h += `<p class="tip small"><b>백업</b> ${esc(backupInfo())} 노트는 이 휴대폰에만 있습니다. <button class="linklike" type="button" data-act="backup">지금 백업하기</button></p>`;
     h += `<div class="list">`;
     for (const [k, n] of notes) { const [b, c, v] = fromKey(k); h += `<button class="item" type="button" data-go="${b}.${c}.${v}"><span class="ref">${esc(refStr(b, c, v))}</span><span class="txt">${esc(n.text.slice(0, 120))}${n.text.length > 120 ? "…" : ""}</span></button>`; }
+    h += `</div>`;
+  } else if (tab === "hls") {
+    if (!hls.length) h += `<p class="hint">절 아래 ⚑를 누르면 형광펜 색을 고를 수 있습니다.</p>`;
+    else h += `<div class="chips">${HLS.map(([id, n]) => { const cnt = hls.filter(k => state.hls[k] === id).length; return cnt ? `<button class="chip hl-chip mk-${id}" type="button" data-showhl="${id}">${n} ${cnt}</button>` : ""; }).join("")}<button class="chip" type="button" data-showhl="all">모두 모아 보기</button></div>`;
+    h += `<div class="list">`;
+    for (const k of hls) { const [b, c, v] = fromKey(k); const kt = await korText(b, c, v); h += `<button class="item" type="button" data-go="${b}.${c}.${v}"><span class="ref"><i class="hl-sw mk-${state.hls[k]}"></i>${esc(refStr(b, c, v))}</span><span class="txt">${esc(kt ? kt.x : "")}</span></button>`; }
     h += `</div>`;
   } else {
     if (marks.length) h += `<div class="actions"><button class="btn" type="button" data-act="showmarks">북마크 절 모아 보기</button></div>`;
@@ -540,14 +569,25 @@ async function showNotes(tab) {
 }
 
 // ---------- 읽어주기 (TTS) ----------
-let ttsQueue = [];
+let ttsQueue = [], ttsAll = [], ttsGen = 0, ttsRound = 0;
 function speakKeys(keys) {
   if (!("speechSynthesis" in window)) return toast("이 기기는 읽어주기를 지원하지 않습니다");
-  speechSynthesis.cancel(); ttsQueue = keys.slice();
+  ttsGen++; speechSynthesis.cancel(); ttsQueue = keys.slice(); ttsAll = keys.slice(); ttsRound = 1;
   speakNext();
 }
+function ttsStopAll() {
+  ttsGen++; ttsQueue = []; ttsAll = []; speechSynthesis.cancel(); ttsPaused = false;
+  document.querySelectorAll(".verse.hl").forEach(e => e.classList.remove("hl"));
+}
 async function speakNext() {
-  const key = ttsQueue.shift(); if (!key) return;
+  let key = ttsQueue.shift();
+  if (!key && store.get("ttsLoop", false) && ttsAll.length) {
+    // 구간 반복: 끝까지 읽으면 처음 절부터 다시
+    ttsQueue = ttsAll.slice(); key = ttsQueue.shift(); ttsRound++;
+    toast(`반복 ${ttsRound}번째`);
+  }
+  if (!key) { document.querySelectorAll(".verse.hl").forEach(e => e.classList.remove("hl")); return; }
+  const gen = ttsGen;
   const [b, c, v] = fromKey(key);
   const k = await korText(b, c, v);
   let text = k ? k.x : "", lang = "ko-KR";
@@ -555,7 +595,7 @@ async function speakNext() {
   if (!text) return speakNext();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = lang; u.rate = store.get("ttsRate", 1);
-  u.onend = speakNext;
+  u.onend = () => { if (gen === ttsGen) speakNext(); };
   document.querySelectorAll(".verse.hl").forEach(e => e.classList.remove("hl"));
   document.getElementById("r" + key)?.classList.add("hl");
   speechSynthesis.speak(u);
@@ -1006,10 +1046,10 @@ const PADS = {
 };
 const loadLxx = b => getJSON(`data/lxx/${String(b).padStart(2, "0")}.json`);
 
-const APP_VER = "20";
+const APP_VER = "21";
 function showMenu() {
   const items = [["home", "⌂", "본문 (홈)"], ["inter", "≡", "인터리니어 패드"], ["tts", "♪", "TTS 패드"], ["copy", "✍", "필사 패드"], ["kateta", "❝", "카테타 패드 (주석)"], ["names", "☺", "인물·지명 사전"], ["cards", "▣", "암송 카드"], ["osearch", "ℵ", "원어로 찾기"],
-    ["plan", "▦", "연간 읽기표"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
+    ["plan", "▦", "연간 읽기표"], ["slog", "📋", "설교·공과 기록"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
   const h = `<nav class="menu">${items.map(([k, i, n]) => `<button type="button" class="${state.pad === k ? "cur" : ""}" data-pad="${k}"><span class="mi">${i}</span>${n}</button>`).join("")}
     <hr><button type="button" data-act="settings"><span class="mi">⚙</span>설정</button></nav>
     <p class="small">원어: STEPBible.org · 70인역: Swete (First1KGreek) · 관주: OpenBible.info · 영어: KJV · 주석: Free Use Bible API</p>
@@ -1543,9 +1583,11 @@ async function showStudy(keys) {
   openSheet("본문 연구 노트", `<p class="small">만드는 중…</p>`, { full: true });
   const { md, name } = await buildStudy(keys);
   state.studyMd = { md, name };
+  state.studyKeys = [...keys].sort((a, b) => a - b).slice(0, 15);
   $("#sheetTitle").textContent = name.replace(/\.md$/, "");
   $("#sheetBody").innerHTML = `<div class="actions"><button class="btn" type="button" data-act="studyShare">말씀서재로 보내기 (.md)</button><button class="btn ghost" type="button" data-act="studyCopy">마크다운 복사</button></div>
     <p class="hint">옵시디언 말씀서재 폴더에 저장하거나, 복사해서 새 노트에 붙여넣으세요. 빈 칸(대응어·적용)은 직접 채우시면 됩니다.</p>
+    ${slogFormHTML(state.studyKeys)}
     <pre class="md-prev">${esc(md)}</pre>`;
 }
 async function shareFile(md, name, type = "text/markdown") {
@@ -1561,12 +1603,60 @@ async function shareFile(md, name, type = "text/markdown") {
 }
 
 
+// ---------- 설교·공과 사용 기록 (본문별로 언제, 어디에 썼는지) ----------
+const SLOG_USES = ["설교", "중등부 공과", "성경공부", "개인 묵상", "기타"];
+const slogSpan = e => [e.from, e.to];
+const slogHits = (lo, hi) => state.slog.filter(e => e.from <= hi && e.to >= lo);
+const slogFor = (b, c) => slogHits(refKey(b, c, 0), refKey(b, c, 999));
+function slogFormHTML(keys) {
+  const lo = keys[0], hi = keys[keys.length - 1], prev = slogHits(lo, hi).sort((a, b) => b.date.localeCompare(a.date));
+  const last = store.get("slogUse", "설교");
+  return `<div class="card slog-form"><h3>사용 기록 남기기 <span class="small">${esc(refRange(keys))}</span></h3>
+    <div class="slog-grid">
+      <label class="field"><span class="small">날짜</span><input type="date" id="slogDate" value="${today()}"></label>
+      <label class="field"><span class="small">용도</span><select id="slogUse">${SLOG_USES.map(u => `<option${u === last ? " selected" : ""}>${u}</option>`).join("")}</select></label>
+    </div>
+    <label class="field"><span class="small">제목 · 장소 (선택)</span><input type="text" id="slogMemo" placeholder="예: 주일 오후 · 믿음의 첫걸음" autocomplete="off"></label>
+    <div class="actions"><button class="btn" type="button" data-act="slogSave">기록 저장</button></div>
+    ${prev.length ? `<p class="small">이 본문은 전에 ${prev.length}번 썼습니다: ${prev.slice(0, 3).map(e => `${esc(e.date)} ${esc(e.use)}${e.memo ? " (" + esc(e.memo) + ")" : ""}`).join(" · ")}${prev.length > 3 ? " …" : ""}</p>` : `<p class="small">이 본문으로 남긴 기록이 아직 없습니다.</p>`}</div>`;
+}
+async function saveSlog() {
+  const keys = state.studyKeys; if (!keys || !keys.length) return;
+  const date = $("#slogDate").value || today(), use = $("#slogUse").value, memo = $("#slogMemo").value.trim();
+  const e = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), from: keys[0], to: keys[keys.length - 1], ref: refRange(keys), date, use, memo, at: Date.now() };
+  state.slog.push(e); await idb.put("meta", "slog", state.slog); store.set("slogUse", use);
+  toast(`${e.ref} · ${use} 기록을 저장했습니다`);
+  const box = $(".slog-form"); if (box) box.outerHTML = slogFormHTML(keys);
+  if (state.mode === "chapter") drawList();
+}
+// 기록 화면: 전체 · 용도별 · 한 장(章)만
+function showSlog(f = {}) {
+  let list = state.slog.slice();
+  if (f.b) list = f.c ? slogFor(f.b, f.c) : list.filter(e => fromKey(e.from)[0] <= f.b && fromKey(e.to)[0] >= f.b);
+  if (f.use) list = list.filter(e => e.use === f.use);
+  list.sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at);
+  const all = state.slog;
+  const byUse = SLOG_USES.map(u => [u, all.filter(e => e.use === u).length]).filter(x => x[1]);
+  const byBook = new Map(); for (const e of all) { const b = fromKey(e.from)[0]; byBook.set(b, (byBook.get(b) || 0) + 1); }
+  const top = [...byBook.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8), max = top.length ? top[0][1] : 1;
+  const ff = o => esc(JSON.stringify(o));
+  let h = "";
+  if (!all.length) h += `<p class="hint">아직 기록이 없습니다. 절 아래 <b>연구</b>를 눌러 본문 연구 노트를 연 뒤, <b>사용 기록 남기기</b>에서 날짜와 용도를 저장하세요. 같은 본문을 또 설교하려 할 때 언제 썼는지 바로 보입니다.</p>`;
+  else {
+    h += `<div class="chips"><button class="chip" type="button" data-slogf="" aria-pressed="${!f.use && !f.b}">전체 ${all.length}</button>${byUse.map(([u, n]) => `<button class="chip" type="button" data-slogf="${ff({ use: u })}" aria-pressed="${f.use === u}">${esc(u)} ${n}</button>`).join("")}</div>`;
+    if (!f.b && !f.use) h += `<div class="card"><h3>많이 쓴 책</h3><div class="bars">${top.map(([b, n]) => `<button class="bar-row" type="button" data-slogf="${ff({ b })}"><span class="bl">${esc(BOOKS[b-1][1])}</span><span class="bt"><span style="width:${Math.max(6, n / max * 100)}%"></span></span><span class="bn">${n}</span></button>`).join("")}</div></div>`;
+    if (f.b) h += `<p class="small">${esc(BOOKS[f.b-1][0])}${f.c ? " " + f.c + "장" : ""}에서 쓴 기록 ${list.length}개 · <button class="linklike" type="button" data-slogf="">전체 보기</button></p>`;
+    h += `<div class="list">${list.map(e => { const [b, c, v] = fromKey(e.from); return `<div class="slog-item"><button class="item" type="button" data-go="${b}.${c}.${v}"><span class="ref">${esc(e.ref)} <small class="small">${esc(e.date)} · ${esc(e.use)}</small></span>${e.memo ? `<span class="txt">${esc(e.memo)}</span>` : ""}</button><button class="linklike small" type="button" data-slogdel="${esc(e.id)}">지우기</button></div>`; }).join("")}</div>`;
+  }
+  openSheet(f.b && f.c ? `사용 기록 · ${BOOKS[f.b-1][1]} ${f.c}장` : "설교·공과 기록", h, { full: true });
+}
+
 // ---------- 백업·복원 (노트·북마크·필사·읽기표·설정. 한글 성경 본문은 넣지 않음) ----------
-const BK_KEYS = ["cards", "cardProg", "deck", "copyDone", "planDone", "qhist", "chist", "comm", "fs", "theme", "gloss", "kor", "allOrig", "allEn", "ttsRate"];
+const BK_KEYS = ["cards", "vcards", "ttsLoop", "cardProg", "deck", "copyDone", "planDone", "qhist", "chist", "comm", "fs", "theme", "gloss", "kor", "allOrig", "allEn", "ttsRate"];
 async function makeBackup() {
   const notes = (await idb.all("notes")).map(([k, v]) => [k, v]);
   const prefs = {}; for (const k of BK_KEYS) { const v = store.get(k, undefined); if (v !== undefined) prefs[k] = v; }
-  return { app: "원어서재", version: 1, at: new Date().toISOString(), notes, marks: [...state.marks], prefs };
+  return { app: "원어서재", version: 1, at: new Date().toISOString(), notes, marks: [...state.marks], hls: state.hls, slog: state.slog, prefs };
 }
 async function exportBackup() {
   const data = await makeBackup();
@@ -1593,8 +1683,11 @@ async function importBackup(file) {
     }
     for (const m of data.marks || []) state.marks.add(+m);
     await idb.put("meta", "marks", [...state.marks]);
+    if (data.hls) { for (const [k, c] of Object.entries(data.hls)) if (!state.hls[k]) state.hls[k] = c; await idb.put("meta", "hls", state.hls); }
+    if (Array.isArray(data.slog)) { const ids = new Set(state.slog.map(e => e.id)); for (const e of data.slog) if (!ids.has(e.id)) state.slog.push(e); await idb.put("meta", "slog", state.slog); }
     const p = data.prefs || {};
     for (const k of ["copyDone", "planDone"]) if (Array.isArray(p[k])) store.set(k, [...new Set([...store.get(k, []), ...p[k]])]);
+    if (Array.isArray(p.vcards)) store.set("vcards", [...new Set([...myVCards(), ...p.vcards.map(Number)])]);
     if (Array.isArray(p.cards)) { const cur = myCards(); for (const c of p.cards) if (!cur.some(x => x.s === c.s)) cur.push(c); store.set("cards", cur); }
     if (p.cardProg) { const cur = cardProg(); for (const [k, v] of Object.entries(p.cardProg)) if (!cur[k] || (v.box || 0) > (cur[k].box || 0)) cur[k] = v; store.set("cardProg", cur); }
     for (const k of ["comm", "fs", "theme", "gloss", "kor", "ttsRate"]) if (p[k] !== undefined && store.get(k, undefined) === undefined) store.set(k, p[k]);
@@ -1603,7 +1696,7 @@ async function importBackup(file) {
   } catch (e) { msg.textContent = "불러오지 못했습니다: " + e.message; }
 }
 const backupCard = () => `<div class="card"><h3>백업 · 복원</h3>
-  <p class="hint">노트, 북마크, 필사·읽기표 기록, 설정을 파일 하나로 저장합니다. 휴대폰을 바꾸거나 앱 데이터를 지우기 전에 꼭 백업해 두세요. 개역개정 본문은 들어가지 않습니다.</p>
+  <p class="hint">노트, 북마크, 형광펜, 설교·공과 기록, 암송 카드, 필사·읽기표 기록, 설정을 파일 하나로 저장합니다. 휴대폰을 바꾸거나 앱 데이터를 지우기 전에 꼭 백업해 두세요. 개역개정 본문은 들어가지 않습니다.</p>
   <p class="small" id="bkInfo">${backupInfo()}</p>
   <div class="actions"><button class="btn" type="button" data-act="backup">백업 파일 만들기</button></div>
   <label class="field"><span class="small">백업 파일에서 불러오기 (지금 있는 노트는 지우지 않고 합칩니다)</span><input type="file" id="bkFile" accept=".json,application/json"></label>
@@ -1688,6 +1781,13 @@ async function showNameIndex(q = "", t = "") {
 // ---------- 원어 단어 암송 카드 (간단한 상자식 반복: 모름→1일, 애매→2일, 앎→상자마다 1·3·7·16·35일) ----------
 const BOX_DAYS = [0, 1, 3, 7, 16, 35];
 const myCards = () => store.get("cards", []);          // [{s, w, ref}]
+const myVCards = () => store.get("vcards", []);        // 구절 카드 [refKey] — 진도는 "v"+refKey 로 cardProg에
+function addVCard(key) {
+  const list = myVCards();
+  if (list.includes(key)) return toast("이미 암송 카드에 있습니다");
+  list.push(key); store.set("vcards", list);
+  toast("구절을 암송 카드에 담았습니다");
+}
 const cardProg = () => store.get("cardProg", {});      // {s: {box, due}}
 function addCard(strong, word, ref) {
   const list = myCards();
@@ -1697,6 +1797,7 @@ function addCard(strong, word, ref) {
 }
 async function deckOf(name) {
   if (name === "mine") return myCards().map(c => c.s);
+  if (name === "verse") return myVCards().map(k => "v" + k);
   const lang = name === "heb" ? "H" : "G";
   const [lex, conc] = await Promise.all([loadLex(lang), loadConc(lang)]);
   return Object.keys(lex).filter(s => /^[HG]:(V|N-|A)/.test(lex[s][2]) && GKO[s] && /^[HG]\d{4}[A-Z]?$/.test(s))
@@ -1713,15 +1814,17 @@ async function showCards(deck) {
   cardState.queue = [...review, ...fresh.slice(0, 20)]; // 새 카드는 하루 20장까지
   cardState.i = 0; cardState.flipped = false; cardState.done = 0;
   const learned = all.filter(s => prog[s] && prog[s].box >= 3).length;
-  const head = `<div class="chips"><button class="chip" type="button" data-deck="mine" aria-pressed="${cardState.deck === "mine"}">내 카드 ${myCards().length}</button><button class="chip" type="button" data-deck="heb" aria-pressed="${cardState.deck === "heb"}">히브리어 150</button><button class="chip" type="button" data-deck="grk" aria-pressed="${cardState.deck === "grk"}">헬라어 150</button></div>
-    <p class="small">오늘 ${cardState.queue.length}장 · 익힌 단어 ${learned}/${all.length}</p><div id="cardBox"></div>`;
+  const head = `<div class="chips"><button class="chip" type="button" data-deck="mine" aria-pressed="${cardState.deck === "mine"}">내 카드 ${myCards().length}</button><button class="chip" type="button" data-deck="verse" aria-pressed="${cardState.deck === "verse"}">구절 ${myVCards().length}</button><button class="chip" type="button" data-deck="heb" aria-pressed="${cardState.deck === "heb"}">히브리어 150</button><button class="chip" type="button" data-deck="grk" aria-pressed="${cardState.deck === "grk"}">헬라어 150</button></div>
+    <p class="small">오늘 ${cardState.queue.length}장 · 익힌 ${cardState.deck === "verse" ? "구절" : "단어"} ${learned}/${all.length}</p><div id="cardBox"></div>`;
   openSheet("암송 카드", head, { full: true });
   drawCard();
 }
 async function drawCard() {
   const box = $("#cardBox"); if (!box) return;
   if (cardState.deck === "mine" && !myCards().length) { box.innerHTML = `<p class="hint">아직 담은 카드가 없습니다. 원어 단어를 누른 뒤 <b>카드에 담기</b>를 누르거나, 위에서 히브리어·헬라어 150을 골라 보세요.</p>`; return; }
+  if (cardState.deck === "verse" && !myVCards().length) { box.innerHTML = `<p class="hint">아직 담은 구절이 없습니다. 외우고 싶은 절 아래 <b>⚑</b>를 누른 뒤 <b>암송 카드에 담기</b>를 누르세요.</p>`; return; }
   const s = cardState.queue[cardState.i];
+  if (s && s[0] === "v") return drawVerseCard(box, s);
   if (!s) { box.innerHTML = `<div class="flash done"><p class="nm">오늘 분량을 마쳤습니다</p><p class="small">${cardState.done}장 복습 · 다음 카드는 정해진 날에 다시 나옵니다.</p></div>`; return; }
   const lang = s[0];
   const [lex, conc] = await Promise.all([loadLex(lang), loadConc(lang).catch(() => ({}))]);
@@ -1741,6 +1844,20 @@ async function drawCard() {
     </button>
     ${cardState.flipped ? `<div class="grade"><button class="btn plain" type="button" data-grade="0">모름</button><button class="btn plain" type="button" data-grade="1">애매</button><button class="btn" type="button" data-grade="2">앎</button></div>
       <div class="row"><button class="linklike" type="button" data-lex="${esc(s)}">사전 보기</button>${cardState.deck === "mine" ? `<button class="linklike" type="button" data-uncard="${esc(s)}">카드에서 빼기</button>` : `<button class="linklike" type="button" data-addcard="${esc(s)}">내 카드에 담기</button>`}</div>` : ""}`;
+}
+// 구절 카드: 앞면 = 장절과 첫 두 어절, 뒷면 = 본문 전체
+async function drawVerseCard(box, s) {
+  const key = +s.slice(1), [b, c, v] = fromKey(key);
+  const k = await korText(b, c, v);
+  let text = k ? k.x : ""; if (!text) { try { text = (await loadEn(b))[c][v] || ""; } catch {} }
+  const hint = text.split(/\s+/).slice(0, 2).join(" ");
+  box.innerHTML = `<button class="flash" type="button" data-act="flip" aria-label="카드 뒤집기">
+      <span class="small">${cardState.i + 1} / ${cardState.queue.length}</span>
+      <span class="fw vref-big">${esc(refStr(b, c, v))}</span>
+      ${cardState.flipped ? `<span class="fv">${esc(text)}</span>` : `<span class="fhint">${esc(hint)} …</span><span class="small">입으로 외워 본 뒤 눌러서 확인</span>`}
+    </button>
+    ${cardState.flipped ? `<div class="grade"><button class="btn plain" type="button" data-grade="0">모름</button><button class="btn plain" type="button" data-grade="1">애매</button><button class="btn" type="button" data-grade="2">앎</button></div>
+      <div class="row"><button class="linklike" type="button" data-go="${b}.${c}.${v}">본문 보기</button><button class="linklike" type="button" data-unvcard="${key}">카드에서 빼기</button></div>` : ""}`;
 }
 function gradeCard(g) {
   const s = cardState.queue[cardState.i]; if (!s) return;
@@ -2014,7 +2131,7 @@ document.addEventListener("click", async e => {
   if (d.tool) {
     const key = +d.k, art = t.closest(".verse");
     if (d.tool === "note") return showNote(key);
-    if (d.tool === "mark") return toggleMark(key);
+    if (d.tool === "mark") return showMarkSheet(key);
     if (d.tool === "tts") return speakKeys(state.list.map(r => refKey(...r)).filter(k => k >= key));
     if (d.tool === "study") return showStudy([key]);
     if (d.tool === "copy") {
@@ -2038,6 +2155,17 @@ document.addEventListener("click", async e => {
     UCOMMS = UCOMMS.filter(u => u.id !== d.delcomm); await idb.put("meta", "ucomms", UCOMMS);
     commCache.clear(); toast("지웠습니다"); sheetStack = []; hideSheet(); return showChapter(state.b, state.c);
   }
+  if (d.hl !== undefined) { const [k, col] = d.hl.split(":"); await setHl(+k, col); return showMarkSheet(+k); }
+  if (d.markt) { await toggleMark(+d.markt); return showMarkSheet(+d.markt); }
+  if (d.vcard) { addVCard(+d.vcard); return showMarkSheet(+d.vcard); }
+  if (d.unvcard) { store.set("vcards", myVCards().filter(k => k !== +d.unvcard)); toast("카드에서 뺐습니다"); cardState.i++; cardState.flipped = false; return drawCard(); }
+  if (d.showhl) { sheetStack = []; hideSheet(); const list = Object.keys(state.hls).map(Number).filter(k => d.showhl === "all" || state.hls[k] === d.showhl).sort((a, b) => a - b).map(fromKey); return showList(list, d.showhl === "all" ? "형광펜" : `형광펜 · ${hlName(d.showhl)}`); }
+  if (d.slogdel) {
+    if (t.dataset.confirm !== "1") { t.dataset.confirm = "1"; t.textContent = "한 번 더"; return; }
+    state.slog = state.slog.filter(x => x.id !== d.slogdel); await idb.put("meta", "slog", state.slog); toast("기록을 지웠습니다");
+    const box = t.closest(".slog-item"); if (box) box.remove(); return drawList();
+  }
+  if (d.slogf !== undefined) return showSlog(d.slogf ? JSON.parse(d.slogf) : {});
   if (d.deck) return showCards(d.deck);
   if (d.grade !== undefined) return gradeCard(+d.grade);
   if (d.addcard) { addCard(d.addcard, d.cw || "", d.cref || ""); return; }
@@ -2057,6 +2185,7 @@ document.addEventListener("click", async e => {
     if (d.pad === "marks") return showNotes("marks");
     if (d.pad === "names") return showNameIndex();
     if (d.pad === "cards") return showCards();
+    if (d.pad === "slog") return showSlog();
     if (d.pad === "osearch") return showOSearch();
     return setPad(d.pad);
   }
@@ -2099,7 +2228,8 @@ document.addEventListener("click", async e => {
     case "settings": sheetStack = []; return showSettings();
     case "ttsPlay": return ttsPlay();
     case "ttsPause": if (speechSynthesis.speaking) { speechSynthesis.pause(); ttsPaused = true; } return;
-    case "ttsStop": ttsQueue = []; speechSynthesis.cancel(); ttsPaused = false; document.querySelectorAll(".verse.hl").forEach(e => e.classList.remove("hl")); return;
+    case "ttsStop": return ttsStopAll();
+    case "ttsLoop": { const on = !store.get("ttsLoop", false); store.set("ttsLoop", on); t.setAttribute("aria-pressed", String(on)); toast(on ? "반복 켜짐: 고른 구간을 끝까지 읽으면 처음부터 다시 읽습니다" : "반복 꺼짐"); return; }
     case "sheetClose": return closeSheet();
     case "quickHelp": return showHelp();
     case "ctxHelp": return ctxHelp();
@@ -2118,6 +2248,8 @@ document.addEventListener("click", async e => {
     case "flip": cardState.flipped = !cardState.flipped; return drawCard();
     case "backup": return exportBackup();
     case "studyList": return showStudy(state.list.map(r => refKey(...r)));
+    case "slogSave": return saveSlog();
+    case "slogChap": return showSlog({ b: state.b, c: state.c });
     case "studyShare": return state.studyMd && shareFile(state.studyMd.md, state.studyMd.name);
     case "studyCopy": try { await navigator.clipboard.writeText(state.studyMd.md); toast("복사했습니다. 옵시디언에 붙여넣으세요."); } catch { toast("복사가 막혀 있습니다. 보내기를 써 주세요."); } return;
     case "commko": return commToKo(t.closest("[data-en]"), t);
@@ -2185,6 +2317,7 @@ function applyFs() { document.documentElement.style.setProperty("--fs", state.fs
   $("#padName").textContent = (PADS[state.pad] || PADS.home)[1];
   $("#ttsBar").hidden = state.pad !== "tts";
   $("#ttsRate2").value = String(store.get("ttsRate", 1));
+  $("#ttsLoop").setAttribute("aria-pressed", String(store.get("ttsLoop", false)));
   await showChapter(state.b, state.c);
   window.scrollTo(0, 0);
   if ("serviceWorker" in navigator) {

@@ -331,3 +331,31 @@ a.btn{text-decoration:none;display:inline-block}
 .ks sup{font-size:.6em;color:var(--muted);margin-left:1px}
 .ks:active,.ks:hover{color:var(--accent);border-bottom-color:var(--accent)}
 .warn{color:#e08a7a;font-size:.88rem;margin:4px 0}
+
+/* 형광펜 */
+.verse.mk-y .vtext,.mk-prev.mk-y{background:rgba(255,206,0,.24)}
+.verse.mk-g .vtext,.mk-prev.mk-g{background:rgba(70,200,110,.22)}
+.verse.mk-b .vtext,.mk-prev.mk-b{background:rgba(80,150,255,.22)}
+.verse.mk-p .vtext,.mk-prev.mk-p{background:rgba(255,105,170,.22)}
+.verse[class*="mk-"] .vtext{border-radius:6px;box-shadow:0 0 0 4px var(--hlbg,transparent)}
+.mk-prev{font-family:var(--f-ko);margin:0 0 10px;padding:8px 10px;border-radius:8px;line-height:1.6}
+.hl-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hl-dot{border:2px solid transparent;border-radius:999px;padding:8px 14px;cursor:pointer;color:var(--ink,inherit);font-weight:600}
+.hl-dot.mk-y{background:rgba(255,206,0,.45)}.hl-dot.mk-g{background:rgba(70,200,110,.42)}.hl-dot.mk-b{background:rgba(80,150,255,.42)}.hl-dot.mk-p{background:rgba(255,105,170,.42)}
+.hl-dot[aria-pressed="true"]{border-color:var(--accent)}
+.hl-sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.hl-sw.mk-y,.hl-chip.mk-y{background:rgba(255,206,0,.55)}.hl-sw.mk-g,.hl-chip.mk-g{background:rgba(70,200,110,.5)}.hl-sw.mk-b,.hl-chip.mk-b{background:rgba(80,150,255,.5)}.hl-sw.mk-p,.hl-chip.mk-p{background:rgba(255,105,170,.5)}
+/* 설교·공과 기록 */
+.slog-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.slog-form input,.slog-form select{width:100%}
+.slog-item{display:flex;align-items:center;gap:8px}
+.slog-item .item{flex:1;min-width:0}
+.bars{display:grid;gap:6px}
+.bar-row{display:grid;grid-template-columns:3.2em 1fr 2em;align-items:center;gap:8px;border:0;background:none;color:inherit;padding:2px 0;cursor:pointer;text-align:left}
+.bar-row .bt{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.bar-row .bt span{display:block;height:100%;background:var(--accent);border-radius:5px}
+.bar-row .bn{font-size:.85rem;text-align:right}
+/* 구절 암송 카드 */
+.flash .vref-big{font-family:var(--f-ui);font-size:1.6rem;font-weight:700;color:var(--accent)}
+.flash .fhint{font-family:var(--f-ko);font-size:1.1rem}
+.flash .fv{font-family:var(--f-ko);font-size:1.05rem;line-height:1.7;text-align:left;word-break:keep-all}
