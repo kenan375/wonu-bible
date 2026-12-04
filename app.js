@@ -217,7 +217,7 @@ const state = {
   allOrig: store.get("allOrig", false), allEn: store.get("allEn", false),
   theme: store.get("theme", "dark"), pad: store.get("pad", "home"),
   hasKor: false, notes: new Map(), marks: new Set(), hls: {}, slog: [],
-  ver: store.get("ver", ""), cmp: store.get("cmp", "kjv"),
+  ver: store.get("ver", ""), cmp: store.get("cmp", "kjv"), cmps: store.get("cmps", null), split: store.get("split", false),
   list: [],          // 지금 화면에 보이는 절 [b,c,v]
   mode: "chapter",   // chapter | range | refs
   terms: [], words: []
@@ -256,7 +256,11 @@ function fillVerSel() {
   const opts = sel => verList().map(([id, n]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
   if (!verList().some(([id]) => id === state.ver)) state.ver = state.hasKor ? "my" : "krv";
   if (!verList().some(([id]) => id === state.cmp)) state.cmp = "kjv";
+  if (!Array.isArray(state.cmps) || !state.cmps.length) state.cmps = [state.cmp];
+  state.cmps = state.cmps.filter(id => verList().some(([x]) => x === id)); if (!state.cmps.length) state.cmps = [state.cmp];
+  state.cmps[0] = state.cmp;
   $("#verSel").innerHTML = opts(state.ver); $("#cmpSel").innerHTML = opts(state.cmp);
+  const cm = $("#cmpMore"); if (cm) cm.textContent = state.cmps.length > 1 ? `+${state.cmps.length - 1}` : "＋";
   $("#allEn").textContent = verName(state.cmp, true);
 }
 const korText = async (b, c, v) => { const k = await loadVer(state.ver, b); return k && k[c] && k[c][v] ? k[c][v] : null; };
@@ -290,6 +294,12 @@ async function drawList(scrollKey) {
   const xrefs = {};
   await Promise.all(books.map(async b => { try { xrefs[b] = await loadXref(b); } catch { xrefs[b] = null; } }));
   const re = hlRe();
+  if (list.some(r => r[0] >= 40 && r[0] <= 43)) await loadHarmony().catch(() => {});
+  const split = state.split && state.mode !== "ctx";
+  // 화면 폭에 맞춰 단 수 제한: 휴대폰 세로 1단, 가로·태블릿 2단, 넓은 화면 4단
+  const scols = state.cmps.slice(0, innerWidth < 700 ? 1 : innerWidth < 1000 ? 2 : 4);
+  const cmpBooks = {};
+  if (split) for (const id of scols) for (const b of books) cmpBooks[id + ":" + b] = await loadVer(id, b);
   let h = "";
   if (!state.hasKor && !store.get("hideKorNotice", false)) h += `<div class="notice"><b>지금은 개역한글(1961)로 보여 드립니다.</b><span>개역개정 파일(.bdb)이 있으면 설정(☰)에서 한 번 불러오세요. 이 휴대폰 안에만 저장됩니다.</span><div class="row"><button class="btn" type="button" data-act="settings">파일 불러오기</button><button class="btn plain" type="button" data-act="hideKorNotice">닫기</button></div></div>`;
   if (false) h += `<div class="notice"><b>개역개정 본문이 아직 없습니다.</b><span>설정(☰)에서 갖고 계신 성경 파일(.bdb)을 한 번 불러오면 한글 본문이 나옵니다. 파일은 이 휴대폰 안에만 저장됩니다. 그 전에는 영어(KJV)로 보여 드립니다.</span><div><button class="btn" type="button" data-act="settings">파일 불러오기</button></div></div>`;
@@ -310,7 +320,7 @@ async function drawList(scrollKey) {
     const ot = isOT(b);
     const prefix = multiBook || state.mode !== "chapter" ? `${BOOKS[b-1][1]} ${c}:${v}` : `${c}:${v}`;
     h += `<article class="verse${state.hls[key] ? " mk-" + state.hls[key] : ""}" id="r${key}" data-k="${key}">
-      <div class="vrow"><div class="vtext">${title ? `<span class="ps-title">${esc(title)}</span>` : ""}<span class="vref">${prefix}</span>${th}${k && k.n ? `<span class="vnote">${esc(k.n)}</span>` : ""}${state.reasons && state.reasons.get(key) ? `<span class="why">${state.reasons.get(key).slice(0, 4).map(r => `<i>${esc(r)}</i>`).join("")}</span>` : ""}</div>
+      <div class="vrow${split ? " split" : ""}"${split ? ` style="grid-template-columns:repeat(${scols.length + 1},minmax(0,1fr)) auto"` : ""}><div class="vtext">${title ? `<span class="ps-title">${esc(title)}</span>` : ""}<span class="vref">${prefix}</span>${th}${k && k.n ? `<span class="vnote">${esc(k.n)}</span>` : ""}${state.reasons && state.reasons.get(key) ? `<span class="why">${state.reasons.get(key).slice(0, 4).map(r => `<i>${esc(r)}</i>`).join("")}</span>` : ""}</div>${split ? scols.map(id => { const d = cmpBooks[id + ":" + b]; const x = d && d[c] && d[c][v] ? d[c][v].x : ""; return `<div class="vcol${/^(my|krv|u:)/.test(id) ? "" : " en-text"}"><span class="vcol-h">${esc(verName(id, true))}</span>${esc(x) || "—"}</div>`; }).join("") : ""}
       <div class="vside"><span class="vnum">${v}</span><button class="enbtn" type="button" data-tool="en" data-k="${key}" aria-pressed="false" aria-label="대조 역본">${esc(verName(state.cmp, true)).slice(0, 3)}</button></div></div>
       <div class="vtools">
         <button class="vt ${ot ? "he" : "gr"}" type="button" data-tool="orig" data-k="${key}" aria-pressed="false" aria-label="원어">${ot ? "א" : "α"}</button>
@@ -322,6 +332,7 @@ async function drawList(scrollKey) {
         <button class="vt cp" type="button" data-tool="tts" data-k="${key}" aria-label="읽어주기">▶</button>
         <button class="vt cp" type="button" data-tool="copy" data-k="${key}" aria-label="복사">#</button>
         <button class="vt st" type="button" data-tool="study" data-k="${key}" aria-label="본문 연구 노트">연구</button>
+        ${parSecs(key).length ? `<button class="vt pl" type="button" data-tool="par" data-k="${key}" aria-label="복음서 병행 본문">병행</button>` : ""}
       </div>
       ${state.pad === "inter" ? `<div class="inter">${await interHTML(b, c, v)}</div>` : ""}
       ${state.pad === "copy" ? copyHTML(key, text) : ""}
@@ -382,8 +393,12 @@ async function togglePanel(article, tool, key, forceOpen) {
   const div = document.createElement("div");
   div.className = "panel"; div.dataset.p = tool;
   if (tool === "en") {
-    const k = await loadVer(state.cmp, b); const t = k && k[c] && k[c][v] ? k[c][v].x : "";
-    div.innerHTML = `<h4>${esc(verName(state.cmp))}</h4><div class="${/^(my|krv|u:)/.test(state.cmp) ? "vk-cmp" : "en-text"}">${esc(t) || "이 역본에는 이 절이 없습니다."}</div>`;
+    let hh = "";
+    for (const id of state.cmps) {
+      const k = await loadVer(id, b); const t = k && k[c] && k[c][v] ? k[c][v].x : "";
+      hh += `<h4>${esc(verName(id))}</h4><div class="${/^(my|krv|u:)/.test(id) ? "vk-cmp" : "en-text"}">${esc(t) || "이 역본에는 이 절이 없습니다."}</div>`;
+    }
+    div.innerHTML = hh;
   } else if (tool === "orig") {
     let ws = null;
     try { const o = await loadBook(b); ws = o[c] && o[c][v]; } catch {}
@@ -536,7 +551,8 @@ async function showMarkSheet(key) {
   const h = `${k ? `<p class="mk-prev${cur ? " mk-" + cur : ""}">${esc(k.x)}</p>` : ""}
     <div class="card"><h3>형광펜</h3><div class="hl-row">${HLS.map(([id, n]) => `<button class="hl-dot mk-${id}" type="button" data-hl="${key}:${id}" aria-pressed="${cur === id}">${n}</button>`).join("")}${cur ? `<button class="btn plain" type="button" data-hl="${key}:">지우기</button>` : ""}</div></div>
     <div class="actions"><button class="btn${state.marks.has(key) ? " ghost" : ""}" type="button" data-markt="${key}">${state.marks.has(key) ? "북마크 빼기" : "⚑ 북마크"}</button>
-    <button class="btn ghost" type="button" data-vcard="${key}" ${inCard ? "disabled" : ""}>${inCard ? "암송 카드에 있음" : "▣ 암송 카드에 담기"}</button></div>`;
+    <button class="btn ghost" type="button" data-vcard="${key}" ${inCard ? "disabled" : ""}>${inCard ? "암송 카드에 있음" : "▣ 암송 카드에 담기"}</button>
+    <button class="btn ghost" type="button" data-imgcard="${key}">🖼 말씀카드 이미지</button></div>`;
   openSheet(refStr(b, c, v), h);
 }
 async function showNotes(tab) {
@@ -1046,10 +1062,10 @@ const PADS = {
 };
 const loadLxx = b => getJSON(`data/lxx/${String(b).padStart(2, "0")}.json`);
 
-const APP_VER = "21";
+const APP_VER = "22";
 function showMenu() {
   const items = [["home", "⌂", "본문 (홈)"], ["inter", "≡", "인터리니어 패드"], ["tts", "♪", "TTS 패드"], ["copy", "✍", "필사 패드"], ["kateta", "❝", "카테타 패드 (주석)"], ["names", "☺", "인물·지명 사전"], ["cards", "▣", "암송 카드"], ["osearch", "ℵ", "원어로 찾기"],
-    ["plan", "▦", "연간 읽기표"], ["slog", "📋", "설교·공과 기록"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
+    ["plan", "▦", "연간 읽기표"], ["harm", "☷", "복음서 대조표"], ["slog", "📋", "설교·공과 기록"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
   const h = `<nav class="menu">${items.map(([k, i, n]) => `<button type="button" class="${state.pad === k ? "cur" : ""}" data-pad="${k}"><span class="mi">${i}</span>${n}</button>`).join("")}
     <hr><button type="button" data-act="settings"><span class="mi">⚙</span>설정</button></nav>
     <p class="small">원어: STEPBible.org · 70인역: Swete (First1KGreek) · 관주: OpenBible.info · 영어: KJV · 주석: Free Use Bible API</p>
@@ -1652,10 +1668,11 @@ function showSlog(f = {}) {
 }
 
 // ---------- 백업·복원 (노트·북마크·필사·읽기표·설정. 한글 성경 본문은 넣지 않음) ----------
-const BK_KEYS = ["cards", "vcards", "ttsLoop", "cardProg", "deck", "copyDone", "planDone", "qhist", "chist", "comm", "fs", "theme", "gloss", "kor", "allOrig", "allEn", "ttsRate"];
+const BK_KEYS = ["cards", "vcards", "ttsLoop", "cmps", "split", "planId", "cardStyle", "cardSize", "cardProg", "deck", "copyDone", "planDone", "qhist", "chist", "comm", "fs", "theme", "gloss", "kor", "allOrig", "allEn", "ttsRate"];
 async function makeBackup() {
   const notes = (await idb.all("notes")).map(([k, v]) => [k, v]);
   const prefs = {}; for (const k of BK_KEYS) { const v = store.get(k, undefined); if (v !== undefined) prefs[k] = v; }
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^wb\.plan(Done|Start):/.test(k)) prefs[k.slice(3)] = store.get(k.slice(3)); } } catch {}
   return { app: "원어서재", version: 1, at: new Date().toISOString(), notes, marks: [...state.marks], hls: state.hls, slog: state.slog, prefs };
 }
 async function exportBackup() {
@@ -1686,7 +1703,8 @@ async function importBackup(file) {
     if (data.hls) { for (const [k, c] of Object.entries(data.hls)) if (!state.hls[k]) state.hls[k] = c; await idb.put("meta", "hls", state.hls); }
     if (Array.isArray(data.slog)) { const ids = new Set(state.slog.map(e => e.id)); for (const e of data.slog) if (!ids.has(e.id)) state.slog.push(e); await idb.put("meta", "slog", state.slog); }
     const p = data.prefs || {};
-    for (const k of ["copyDone", "planDone"]) if (Array.isArray(p[k])) store.set(k, [...new Set([...store.get(k, []), ...p[k]])]);
+    for (const k of ["copyDone", "planDone", ...Object.keys(p).filter(k => k.startsWith("planDone:"))]) if (Array.isArray(p[k])) store.set(k, [...new Set([...store.get(k, []), ...p[k]])]);
+    for (const k of Object.keys(p).filter(k => k.startsWith("planStart:"))) if (!store.get(k, "")) store.set(k, p[k]);
     if (Array.isArray(p.vcards)) store.set("vcards", [...new Set([...myVCards(), ...p.vcards.map(Number)])]);
     if (Array.isArray(p.cards)) { const cur = myCards(); for (const c of p.cards) if (!cur.some(x => x.s === c.s)) cur.push(c); store.set("cards", cur); }
     if (p.cardProg) { const cur = cardProg(); for (const [k, v] of Object.entries(p.cardProg)) if (!cur[k] || (v.box || 0) > (cur[k].box || 0)) cur[k] = v; store.set("cardProg", cur); }
@@ -2043,21 +2061,6 @@ function checkCopy(ta) {
 }
 
 // ---------- 연간 읽기표 ----------
-let PLAN = null;
-async function buildPlan() {
-  if (PLAN) return PLAN;
-  const vc = await getJSON("data/vcount.json");
-  const chs = []; let total = 0;
-  vc.forEach((arr, bi) => arr.forEach((n, ci) => { chs.push([bi + 1, ci + 1, n]); total += n; }));
-  const days = []; let acc = 0, cur = [];
-  for (const ch of chs) {
-    cur.push(ch); acc += ch[2];
-    const target = total * (days.length + 1) / 365;
-    if (acc >= target && days.length < 364) { days.push(cur); cur = []; }
-  }
-  if (cur.length) days.push(cur);
-  return PLAN = days;
-}
 function dayLabel(chs) {
   const [b1, c1] = chs[0], [b2, c2] = chs[chs.length - 1];
   return b1 === b2 ? `${BOOKS[b1-1][1]} ${c1}${c2 !== c1 ? "-" + c2 : ""}` : `${BOOKS[b1-1][1]} ${c1} - ${BOOKS[b2-1][1]} ${c2}`;
@@ -2066,30 +2069,205 @@ function todayIndex() {
   const now = new Date(); const start = new Date(now.getFullYear(), 0, 1);
   return Math.min(364, Math.floor((now - start) / 86400000));
 }
+// 읽기표 종류: 흐름(책 묶음)마다 같은 날수로 절 수에 맞춰 나눈다
+const PLANS = [
+  { id: "year", name: "성경 1년", note: "1월 1일 시작 · 하루 약 85절", streams: [[1, 66]], days: 365, fixed: true },
+  { id: "otnt", name: "구약·신약 함께 1년", note: "매일 구약과 신약을 한 분량씩", streams: [[1, 39], [40, 66]], days: 365 },
+  { id: "bible2", name: "성경 2년", note: "하루 약 43절, 천천히", streams: [[1, 66]], days: 730 },
+  { id: "nt90", name: "신약 90일", note: "하루 약 88절", streams: [[40, 66]], days: 90 },
+  { id: "gos30", name: "사복음서 30일", note: "마태·마가·누가·요한", streams: [[40, 43]], days: 30 },
+  { id: "pspr", name: "시편·잠언 한 달", note: "매일 잠언 1장과 시편 약 5편", streams: [[20, 20], [19, 19]], days: 31 }
+];
+const PLAN_CACHE = new Map();
+const curPlanId = () => { const id = store.get("planId", "year"); return PLANS.some(p => p.id === id) ? id : "year"; };
+const planOf = id => PLANS.find(p => p.id === id);
+const planDoneKey = id => id === "year" ? "planDone" : "planDone:" + id;
+function chunkChs(chs, n) {
+  if (chs.length === n) return chs.map(ch => [ch]); // 잠언 31장 → 하루 1장
+  if (chs.length < n) {
+    // 장이 날보다 적으면(예: 신약 260장을 365일에) 장 가운데 지점이 걸리는 날에 배정해 빈 날을 고르게 섞음
+    const total = chs.reduce((a, x) => a + x[2], 0), days = Array.from({ length: n }, () => []); let acc = 0;
+    for (const ch of chs) { days[Math.min(n - 1, Math.floor((acc + ch[2] / 2) / total * n))].push(ch); acc += ch[2]; }
+    return days;
+  }
+  const total = chs.reduce((a, x) => a + x[2], 0), days = []; let acc = 0, cur = [];
+  for (const ch of chs) {
+    cur.push(ch); acc += ch[2];
+    if (acc >= total * (days.length + 1) / n && days.length < n - 1) { days.push(cur); cur = []; }
+  }
+  if (cur.length) days.push(cur);
+  while (days.length < n) days.push([]);
+  return days;
+}
+async function buildPlan(id = "year") {
+  if (PLAN_CACHE.has(id)) return PLAN_CACHE.get(id);
+  const vc = await getJSON("data/vcount.json"), p = planOf(id);
+  const streams = p.streams.map(([b1, b2]) => { const chs = []; for (let b = b1; b <= b2; b++) vc[b-1].forEach((n, ci) => chs.push([b, ci + 1, n])); return chunkChs(chs, p.days); });
+  // 하루 = 흐름별 조각들 [[b,c,n]...] 의 배열
+  const days = Array.from({ length: p.days }, (_, i) => streams.map(s => s[i]).filter(x => x.length));
+  PLAN_CACHE.set(id, days);
+  return days;
+}
+const dayParts = parts => parts.map(dayLabel).join(" · ");
+const planStart = id => { if (id === "year") return new Date(new Date().getFullYear(), 0, 1); let s = store.get("planStart:" + id, ""); if (!s) { s = today(); store.set("planStart:" + id, s); } const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+function planIndex(id) { if (id === "year") return todayIndex(); const t = new Date(); t.setHours(0, 0, 0, 0); return Math.floor((t - planStart(id)) / 86400000); }
 async function showPlan() {
-  const days = await buildPlan();
-  const done = new Set(store.get("planDone", []));
-  const ti = todayIndex();
+  const id = curPlanId(), p = planOf(id);
+  const days = await buildPlan(id);
+  const done = new Set(store.get(planDoneKey(id), []));
+  const ti = planIndex(id), start = planStart(id);
   const reader = $("#reader");
-  $("#locText").textContent = "연간 읽기표";
-  $("#info").innerHTML = `1년 1독 · ${done.size}/365일 읽음 · 오늘은 <b>${ti + 1}일째</b>`;
-  let h = `<div class="headband"><span>1월 1일 시작 · 하루 약 85절</span><span>${Math.round(done.size / 3.65)}%</span></div><div class="plan">`;
-  days.forEach((chs, i) => {
-    const d = new Date(new Date().getFullYear(), 0, 1 + i);
+  $("#locText").textContent = "읽기표";
+  $("#info").innerHTML = `${esc(p.name)} · ${done.size}/${p.days}일 읽음 · ${ti < 0 ? "아직 시작 전" : ti >= p.days ? "기간이 끝났습니다" : `오늘은 <b>${ti + 1}일째</b>`}`;
+  let h = `<div class="chips plan-chips">${PLANS.map(x => `<button class="chip" type="button" data-plan="${x.id}" aria-pressed="${x.id === id}">${esc(x.name)}</button>`).join("")}</div>`;
+  if (!p.fixed) h += `<div class="plan-start"><label class="small" for="planStart">시작일</label><input type="date" id="planStart" value="${store.get("planStart:" + id, today())}"><button class="btn plain" type="button" data-act="planStartSave">바꾸기</button></div>`;
+  h += `<div class="headband"><span>${esc(p.note)}</span><span>${Math.round(done.size / p.days * 100)}%</span></div><div class="plan">`;
+  days.forEach((parts, i) => {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
     h += `<div class="pday${i === ti ? " today" : ""}${done.has(i) ? " done" : ""}" id="pd${i}">
       <button class="pchk" type="button" data-pchk="${i}" aria-pressed="${done.has(i)}" aria-label="${i + 1}일째 읽음 표시">${done.has(i) ? "✓" : ""}</button>
       <span class="pdate">${d.getMonth() + 1}/${d.getDate()}</span>
-      <button class="pread" type="button" data-pday="${i}">${esc(dayLabel(chs))}</button></div>`;
+      <button class="pread" type="button" data-pday="${i}">${esc(dayParts(parts))}</button></div>`;
   });
   reader.innerHTML = h + `</div>`;
-  document.getElementById("pd" + ti)?.scrollIntoView({ block: "center" });
+  document.getElementById("pd" + Math.min(Math.max(ti, 0), p.days - 1))?.scrollIntoView({ block: "center" });
 }
 async function openPlanDay(i) {
-  const days = await buildPlan();
+  const id = curPlanId(), days = await buildPlan(id);
   const list = [];
-  for (const [b, c] of days[i]) list.push(...await versesOf(b, c));
+  for (const part of days[i]) for (const [b, c] of part) list.push(...await versesOf(b, c));
   state.pad = "home"; store.set("pad", "home"); $("#padName").textContent = PADS.home[1];
-  await showList(list, `${i + 1}일째 · ${dayLabel(days[i])}`);
+  await showList(list, `${planOf(id).name} ${i + 1}일째 · ${dayParts(days[i])}`);
+}
+
+// ---------- 복음서 병행 본문 (A. T. Robertson, A Harmony of the Gospels, 1922 · 퍼블릭 도메인) ----------
+let HARM = null, HIDX = null;
+const GOSPEL_ORDER = [40, 41, 42, 43, 44, 46];
+async function loadHarmony() {
+  if (HARM) return HARM;
+  const [h, vc] = await Promise.all([getJSON("data/harmony.json"), getJSON("data/vcount.json")]);
+  const idx = new Map();
+  h.forEach((sec, i) => {
+    sec.gb = [...new Set(sec.r.map(r => r[0]).filter(b => b <= 43))];
+    for (const [b, c1, v1, c2, v2] of sec.r) {
+      if (b > 43) continue;
+      for (let c = c1; c <= c2; c++) for (let v = c === c1 ? v1 : 1; v <= (c === c2 ? v2 : vc[b-1][c-1]); v++) {
+        const k = refKey(b, c, v); if (!idx.has(k)) idx.set(k, []); idx.get(k).push(i);
+      }
+    }
+  });
+  HIDX = idx; HARM = h;
+  return h;
+}
+// 이 절이 든 사건 중 두 복음서 이상에 나오는 것
+const parSecs = key => (HIDX && HIDX.get(key) || []).filter(i => HARM[i].gb.length > 1);
+const refLabel = ([b, c1, v1, c2, v2]) => c1 === c2 ? (v1 === v2 ? `${c1}:${v1}` : `${c1}:${v1}-${v2}`) : `${c1}:${v1}-${c2}:${v2}`;
+async function showParallel(i, focus, push) {
+  await loadHarmony();
+  const sec = HARM[i]; if (!sec) return;
+  const byBook = new Map();
+  for (const r of sec.r) { if (!byBook.has(r[0])) byBook.set(r[0], []); byBook.get(r[0]).push(r); }
+  const cols = GOSPEL_ORDER.filter(b => byBook.has(b));
+  let h = `<p class="small">${sec.gb.length}개 복음서${cols.some(b => b > 43) ? " + 서신·사도행전" : ""} · 지금 역본: ${esc(verName(state.ver, true))} · 절 번호를 누르면 그 자리로 갑니다</p><div class="par-cols" style="--n:${cols.length}">`;
+  for (const b of cols) {
+    const refs = byBook.get(b);
+    h += `<section class="par-col"><h3>${esc(BOOKS[b-1][0])} <span class="small">${refs.map(refLabel).join(", ")}</span></h3>`;
+    for (const r of refs) {
+      const [, c1, v1, c2, v2] = r;
+      for (let c = c1; c <= c2; c++) {
+        const n = c === c2 ? v2 : await verseCount(b, c);
+        for (let v = c === c1 ? v1 : 1; v <= n; v++) {
+          const k = refKey(b, c, v); const kt = await korText(b, c, v);
+          let x = kt ? kt.x : ""; if (!x) { try { x = (await loadEn(b))[c][v] || ""; } catch {} }
+          h += `<p class="par-v${k === focus ? " focus" : ""}"><button class="linklike par-n" type="button" data-go="${b}.${c}.${v}">${c}:${v}</button> ${esc(x)}</p>`;
+        }
+      }
+    }
+    h += `</section>`;
+  }
+  h += `</div><nav class="chap-nav par-nav">${i > 0 ? `<button type="button" data-par="${i - 1}">‹ ${esc(HARM[i-1].t)}</button>` : "<span></span>"}<button type="button" data-pad="harm">목록</button>${i < HARM.length - 1 ? `<button type="button" data-par="${i + 1}">${esc(HARM[i+1].t)} ›</button>` : "<span></span>"}</nav>
+    <p class="small">대조표: A. T. Robertson, <i>A Harmony of the Gospels</i> (1922, 퍼블릭 도메인) · 사건 제목은 한국어로 옮김</p>`;
+  openSheet(`§${sec.n} ${sec.t}`, h, { full: true });
+  setTimeout(() => $("#sheetBody .par-v.focus")?.scrollIntoView({ block: "center" }), 50);
+}
+async function showHarmonyIndex() {
+  await loadHarmony();
+  const ab = { 40: "마", 41: "막", 42: "눅", 43: "요" };
+  const h = `<p class="hint">예수님의 생애를 사건 순서대로 185개로 나눈 대조표입니다. 두 복음서 이상에 나오는 사건(${HARM.filter(x => x.gb.length > 1).length}개)은 절 아래 <b>병행</b> 버튼으로도 열 수 있습니다.</p>
+    <div class="list">${HARM.map((x, i) => `<button class="item" type="button" data-par="${i}"><span class="ref">§${esc(x.n)} ${esc(x.t)} <span class="gbs">${x.gb.map(b => `<i>${ab[b]}</i>`).join("")}</span></span><span class="txt small">${GOSPEL_ORDER.filter(b => x.r.some(r => r[0] === b)).map(b => `${BOOKS[b-1][1]} ${x.r.filter(r => r[0] === b).map(refLabel).join(", ")}`).join(" · ")}</span></button>`).join("")}</div>
+    <p class="small">대조표: A. T. Robertson, <i>A Harmony of the Gospels</i> (1922, 퍼블릭 도메인)</p>`;
+  openSheet("복음서 대조표", h, { full: true });
+}
+
+// ---------- 대조 역본 여러 개 ----------
+function showCmpPicker() {
+  const list = verList();
+  const h = `<p class="hint">절 오른쪽 대조 버튼이나 EN 버튼을 누르면 고른 역본이 모두 나옵니다. <b>단 나누기</b>를 켜면 본문 옆에 나란히 보입니다. 4개까지 고를 수 있습니다.</p>
+    <div class="chips">${list.map(([id, n]) => `<button class="chip" type="button" data-cmpt="${esc(id)}" aria-pressed="${state.cmps.includes(id)}">${state.cmps.includes(id) ? (state.cmps.indexOf(id) + 1) + ". " : ""}${esc(n)}</button>`).join("")}</div>`;
+  openSheet("대조 역본 고르기", h);
+}
+
+// ---------- 말씀카드 이미지 ----------
+const CARD_STYLES = {
+  navy: { name: "밤하늘", bg: ["#1d2a3a", "#2c3e55"], ink: "#f4efe6", acc: "#e2a15a" },
+  cream: { name: "크림", bg: ["#f7f0e3", "#efe4cf"], ink: "#2b2622", acc: "#9a4f12" },
+  sage: { name: "세이지", bg: ["#e1e9dd", "#c9d8c3"], ink: "#22332a", acc: "#4f6f52" },
+  dawn: { name: "새벽", bg: ["#fbd3a6", "#f39a8f"], ink: "#3a2016", acc: "#7a2e1e" }
+};
+const CARD_SIZES = { sq: [1080, 1080, "정사각"], tall: [1080, 1350, "세로 4:5"], story: [1080, 1920, "스토리 9:16"] };
+const cardImg = { key: 0, text: "", ref: "", style: "navy", size: "sq" };
+async function showCardMaker(key) {
+  const [b, c, v] = fromKey(key);
+  const k = await korText(b, c, v);
+  let text = k ? k.x : ""; if (!text) { try { text = (await loadEn(b))[c][v] || ""; } catch {} }
+  Object.assign(cardImg, { key, text, ref: `${BOOKS[b-1][0]} ${c}:${v}`, style: store.get("cardStyle", "navy"), size: store.get("cardSize", "sq") });
+  const h = `<canvas id="cardCanvas" class="card-canvas"></canvas>
+    <div class="chips">${Object.entries(CARD_STYLES).map(([id, s]) => `<button class="chip" type="button" data-cstyle="${id}" aria-pressed="${id === cardImg.style}">${s.name}</button>`).join("")}</div>
+    <div class="chips">${Object.entries(CARD_SIZES).map(([id, s]) => `<button class="chip" type="button" data-csize="${id}" aria-pressed="${id === cardImg.size}">${s[2]}</button>`).join("")}</div>
+    <label class="field"><span class="small">카드 문구 (고쳐 쓸 수 있습니다)</span><textarea id="cardText" rows="3">${esc(text)}</textarea></label>
+    <div class="actions"><button class="btn" type="button" data-act="cardSave">이미지 저장 · 공유</button></div>`;
+  openSheet(`말씀카드 · ${refStr(b, c, v)}`, h, { push: true });
+  renderCardImg();
+}
+function wrapLines(ctx, text, maxW) {
+  const words = text.split(/\s+/).filter(Boolean), lines = []; let line = "";
+  for (const w of words) {
+    const t = line ? line + " " + w : w;
+    if (ctx.measureText(t).width <= maxW) { line = t; continue; }
+    if (line) lines.push(line);
+    if (ctx.measureText(w).width <= maxW) { line = w; continue; }
+    let part = ""; for (const ch of w) { if (ctx.measureText(part + ch).width > maxW) { lines.push(part); part = ch; } else part += ch; } line = part;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+async function renderCardImg() {
+  const cv = $("#cardCanvas"); if (!cv) return;
+  const ta = $("#cardText"); if (ta) cardImg.text = ta.value;
+  document.querySelectorAll("[data-cstyle]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.cstyle === cardImg.style)));
+  document.querySelectorAll("[data-csize]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.csize === cardImg.size)));
+  const [W, H] = CARD_SIZES[cardImg.size], st = CARD_STYLES[cardImg.style];
+  cv.width = W; cv.height = H;
+  try { await document.fonts.ready; } catch {}
+  const ctx = cv.getContext("2d");
+  const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, st.bg[0]); g.addColorStop(1, st.bg[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const fam = getComputedStyle(document.documentElement).getPropertyValue("--f-ko").trim() || "sans-serif";
+  const pad = 110, maxW = W - pad * 2, maxH = H - 420;
+  let size = 64, lines;
+  for (; size >= 30; size -= 2) { ctx.font = `600 ${size}px ${fam}`; lines = wrapLines(ctx, cardImg.text, maxW); if (lines.length * size * 1.6 <= maxH) break; }
+  const lh = size * 1.6, blockH = lines.length * lh, top = (H - blockH) / 2 - 40;
+  // 여는 따옴표
+  ctx.fillStyle = st.acc; ctx.globalAlpha = .35; ctx.font = `700 220px Georgia, serif`; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.fillText("\u201C", pad - 30, top + 40); ctx.globalAlpha = 1;
+  ctx.fillStyle = st.ink; ctx.font = `600 ${size}px ${fam}`; ctx.textAlign = "center"; ctx.textBaseline = "top";
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, top + i * lh));
+  ctx.fillStyle = st.acc; ctx.fillRect(W / 2 - 40, top + blockH + 46, 80, 4);
+  ctx.font = `700 ${Math.round(size * .72)}px ${fam}`; ctx.fillText(cardImg.ref, W / 2, top + blockH + 78);
+}
+function saveCardImg() {
+  const cv = $("#cardCanvas"); if (!cv) return;
+  cv.toBlob(b => b && shareFile(b, `말씀카드 ${cardImg.ref.replace(/:/g, "_")}.png`, "image/png"), "image/png");
 }
 
 // ---------- 시트 ----------
@@ -2134,6 +2312,7 @@ document.addEventListener("click", async e => {
     if (d.tool === "mark") return showMarkSheet(key);
     if (d.tool === "tts") return speakKeys(state.list.map(r => refKey(...r)).filter(k => k >= key));
     if (d.tool === "study") return showStudy([key]);
+    if (d.tool === "par") return showParallel(parSecs(key)[0], key);
     if (d.tool === "copy") {
       const [b, c, v] = fromKey(key); const k = await korText(b, c, v);
       let txt = k ? k.x : ""; if (!txt) { try { txt = (await loadEn(b))[c][v]; } catch {} }
@@ -2166,6 +2345,18 @@ document.addEventListener("click", async e => {
     const box = t.closest(".slog-item"); if (box) box.remove(); return drawList();
   }
   if (d.slogf !== undefined) return showSlog(d.slogf ? JSON.parse(d.slogf) : {});
+  if (d.par !== undefined) return showParallel(+d.par, 0, true);
+  if (d.imgcard) return showCardMaker(+d.imgcard);
+  if (d.cstyle) { cardImg.style = d.cstyle; store.set("cardStyle", d.cstyle); return renderCardImg(); }
+  if (d.csize) { cardImg.size = d.csize; store.set("cardSize", d.csize); return renderCardImg(); }
+  if (d.cmpt) {
+    const id = d.cmpt, on = state.cmps.includes(id);
+    if (on && state.cmps.length > 1) state.cmps = state.cmps.filter(x => x !== id);
+    else if (!on) { if (state.cmps.length >= 4) return toast("대조 역본은 4개까지 고를 수 있습니다"); state.cmps.push(id); }
+    state.cmp = state.cmps[0]; store.set("cmp", state.cmp); store.set("cmps", state.cmps); fillVerSel();
+    return showCmpPicker();
+  }
+  if (d.plan) { store.set("planId", d.plan); return showPlan(); }
   if (d.deck) return showCards(d.deck);
   if (d.grade !== undefined) return gradeCard(+d.grade);
   if (d.addcard) { addCard(d.addcard, d.cw || "", d.cref || ""); return; }
@@ -2186,12 +2377,13 @@ document.addEventListener("click", async e => {
     if (d.pad === "names") return showNameIndex();
     if (d.pad === "cards") return showCards();
     if (d.pad === "slog") return showSlog();
+    if (d.pad === "harm") return showHarmonyIndex();
     if (d.pad === "osearch") return showOSearch();
     return setPad(d.pad);
   }
   if (d.pchk !== undefined) {
-    const i = +d.pchk, done = new Set(store.get("planDone", []));
-    done.has(i) ? done.delete(i) : done.add(i); store.set("planDone", [...done]);
+    const i = +d.pchk, dk = planDoneKey(curPlanId()), done = new Set(store.get(dk, []));
+    done.has(i) ? done.delete(i) : done.add(i); store.set(dk, [...done]);
     return showPlan();
   }
   if (d.pday !== undefined) return openPlanDay(+d.pday);
@@ -2249,6 +2441,10 @@ document.addEventListener("click", async e => {
     case "backup": return exportBackup();
     case "studyList": return showStudy(state.list.map(r => refKey(...r)));
     case "slogSave": return saveSlog();
+    case "cmpMore": return showCmpPicker();
+    case "splitBtn": state.split = !state.split; store.set("split", state.split); t.setAttribute("aria-pressed", String(state.split)); if (state.split && state.cmps.length === 1) toast("대조 역본을 단으로 나란히 보여 줍니다. ＋로 역본을 더 고를 수 있습니다"); return drawList();
+    case "cardSave": return saveCardImg();
+    case "planStartSave": { const v = $("#planStart").value; if (v) { store.set("planStart:" + curPlanId(), v); toast("시작일을 바꿨습니다"); } return showPlan(); }
     case "slogChap": return showSlog({ b: state.b, c: state.c });
     case "studyShare": return state.studyMd && shareFile(state.studyMd.md, state.studyMd.name);
     case "studyCopy": try { await navigator.clipboard.writeText(state.studyMd.md); toast("복사했습니다. 옵시디언에 붙여넣으세요."); } catch { toast("복사가 막혀 있습니다. 보내기를 써 주세요."); } return;
@@ -2278,6 +2474,7 @@ document.addEventListener("change", e => {
   if (id === "commFile" && e.target.files.length) return importFiles(e.target.files);
   if (id === "verSel" || id === "cmpSel") {
     state[id === "verSel" ? "ver" : "cmp"] = e.target.value; store.set(id === "verSel" ? "ver" : "cmp", e.target.value);
+    if (id === "cmpSel") { state.cmps = [e.target.value, ...state.cmps.slice(1).filter(x => x !== e.target.value)]; store.set("cmps", state.cmps); fillVerSel(); }
     $("#allEn").textContent = verName(state.cmp, true);
     return state.mode === "chapter" ? showChapter(state.b, state.c) : drawList();
   }
@@ -2289,6 +2486,7 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("input", e => {
   if (e.target.classList.contains("copyin")) return checkCopy(e.target);
+  if (e.target.id === "cardText") return renderCardImg();
   if (e.target.id === "fs") { state.fs = +e.target.value; store.set("fs", state.fs); applyFs(); $("#fsv").textContent = state.fs + "px"; }
 });
 window.addEventListener("popstate", () => { if (!$("#sheet").hidden) { sheetStack = []; hideSheet(); } });
@@ -2318,6 +2516,7 @@ function applyFs() { document.documentElement.style.setProperty("--fs", state.fs
   $("#ttsBar").hidden = state.pad !== "tts";
   $("#ttsRate2").value = String(store.get("ttsRate", 1));
   $("#ttsLoop").setAttribute("aria-pressed", String(store.get("ttsLoop", false)));
+  $("#splitBtn").setAttribute("aria-pressed", String(state.split));
   await showChapter(state.b, state.c);
   window.scrollTo(0, 0);
   if ("serviceWorker" in navigator) {

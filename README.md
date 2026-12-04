@@ -25,4 +25,6 @@ https://github.com/STEPBible/STEPBible-Data
 
 인물·지명 사전: STEPBible.org **TIPNR**, CC BY 4.0. 자주 나오는 720개 항목에 한글 이름, 300개에 한국어 짧은 설명을 덧붙였습니다.
 
+복음서 대조표: **A. T. Robertson, A Harmony of the Gospels (1922)** — 퍼블릭 도메인 (Project Gutenberg #36264). 사건 185개의 장절을 옮기고 제목은 한국어로 새로 붙였습니다(data/harmony.json).
+
 SQLite 읽기: [sql.js](https://github.com/sql-js/sql.js) (MIT).

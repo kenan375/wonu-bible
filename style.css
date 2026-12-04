@@ -359,3 +359,25 @@ a.btn{text-decoration:none;display:inline-block}
 .flash .vref-big{font-family:var(--f-ui);font-size:1.6rem;font-weight:700;color:var(--accent)}
 .flash .fhint{font-family:var(--f-ko);font-size:1.1rem}
 .flash .fv{font-family:var(--f-ko);font-size:1.05rem;line-height:1.7;text-align:left;word-break:keep-all}
+
+/* 복음서 병행 */
+.vt.pl{color:var(--gr);font-weight:700;font-size:.85rem}
+.par-cols{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(82%,1fr);gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+@media (min-width:760px){.par-cols{grid-auto-columns:minmax(0,1fr);overflow-x:visible}}
+.par-col{scroll-snap-align:start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-width:0}
+.par-col h3{margin:0 0 6px;font-size:.95rem;color:var(--accent);position:sticky;top:0;background:var(--surface)}
+.par-v{font-family:var(--f-ko);margin:0 0 6px;line-height:1.65;word-break:keep-all}
+.par-v.focus{background:var(--mark);border-radius:6px}
+.par-n{font-size:.75rem;text-decoration:none}
+.par-nav button{max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gbs i{font-style:normal;font-size:.72rem;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:3px;color:var(--muted)}
+/* 단 나누기 */
+.vrow.split{gap:12px}
+.vcol{font-family:var(--f-ko);font-size:calc(var(--fs) * .9);line-height:1.65;min-width:0;word-break:keep-all;overflow-wrap:anywhere;border-left:1px solid var(--line);padding-left:10px}
+.vcol.en-text{font-family:var(--f-ui)}
+.vcol-h{display:block;font-size:.62rem;color:var(--muted);font-weight:700;letter-spacing:.04em}
+/* 말씀카드 */
+.card-canvas{width:100%;max-width:420px;height:auto;border-radius:10px;justify-self:center;display:block;margin:0 auto 6px;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+/* 읽기표 */
+.plan-chips{margin:0 0 8px}
+.plan-start{display:flex;gap:8px;align-items:center;margin:0 0 10px;flex-wrap:wrap}
