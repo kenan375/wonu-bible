@@ -295,6 +295,7 @@ async function drawList(scrollKey) {
   await Promise.all(books.map(async b => { try { xrefs[b] = await loadXref(b); } catch { xrefs[b] = null; } }));
   const re = hlRe();
   if (list.some(r => r[0] >= 40 && r[0] <= 43)) await loadHarmony().catch(() => {});
+  await loadQuotes().catch(() => {});
   const split = state.split && state.mode !== "ctx";
   // 화면 폭에 맞춰 단 수 제한: 휴대폰 세로 1단, 가로·태블릿 2단, 넓은 화면 4단
   const scols = state.cmps.slice(0, innerWidth < 700 ? 1 : innerWidth < 1000 ? 2 : 4);
@@ -333,6 +334,7 @@ async function drawList(scrollKey) {
         <button class="vt cp" type="button" data-tool="copy" data-k="${key}" aria-label="복사">#</button>
         <button class="vt st" type="button" data-tool="study" data-k="${key}" aria-label="본문 연구 노트">연구</button>
         ${parSecs(key).length ? `<button class="vt pl" type="button" data-tool="par" data-k="${key}" aria-label="복음서 병행 본문">병행</button>` : ""}
+        ${quotesAt(key).length ? `<button class="vt qt" type="button" data-tool="quote" data-k="${key}" aria-label="${ot ? "신약에서 인용된 곳" : "인용한 구약 본문"}">${ot ? "신약↗" : "구약↙"}</button>` : ""}
       </div>
       ${state.pad === "inter" ? `<div class="inter">${await interHTML(b, c, v)}</div>` : ""}
       ${state.pad === "copy" ? copyHTML(key, text) : ""}
@@ -1062,10 +1064,10 @@ const PADS = {
 };
 const loadLxx = b => getJSON(`data/lxx/${String(b).padStart(2, "0")}.json`);
 
-const APP_VER = "22";
+const APP_VER = "23";
 function showMenu() {
   const items = [["home", "⌂", "본문 (홈)"], ["inter", "≡", "인터리니어 패드"], ["tts", "♪", "TTS 패드"], ["copy", "✍", "필사 패드"], ["kateta", "❝", "카테타 패드 (주석)"], ["names", "☺", "인물·지명 사전"], ["cards", "▣", "암송 카드"], ["osearch", "ℵ", "원어로 찾기"],
-    ["plan", "▦", "연간 읽기표"], ["harm", "☷", "복음서 대조표"], ["slog", "📋", "설교·공과 기록"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
+    ["plan", "▦", "연간 읽기표"], ["harm", "☷", "복음서 대조표"], ["quotes", "❞", "신약의 구약 인용"], ["slog", "📋", "설교·공과 기록"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
   const h = `<nav class="menu">${items.map(([k, i, n]) => `<button type="button" class="${state.pad === k ? "cur" : ""}" data-pad="${k}"><span class="mi">${i}</span>${n}</button>`).join("")}
     <hr><button type="button" data-act="settings"><span class="mi">⚙</span>설정</button></nav>
     <p class="small">원어: STEPBible.org · 70인역: Swete (First1KGreek) · 관주: OpenBible.info · 영어: KJV · 주석: Free Use Bible API</p>
@@ -1601,7 +1603,7 @@ async function showStudy(keys) {
   state.studyMd = { md, name };
   state.studyKeys = [...keys].sort((a, b) => a - b).slice(0, 15);
   $("#sheetTitle").textContent = name.replace(/\.md$/, "");
-  $("#sheetBody").innerHTML = `<div class="actions"><button class="btn" type="button" data-act="studyShare">말씀서재로 보내기 (.md)</button><button class="btn ghost" type="button" data-act="studyCopy">마크다운 복사</button></div>
+  $("#sheetBody").innerHTML = `<div class="actions"><button class="btn" type="button" data-act="studyShare">말씀서재로 보내기 (.md)</button><button class="btn ghost" type="button" data-act="studyCopy">마크다운 복사</button><button class="btn ghost" type="button" data-act="outlineNew">✎ 설교 개요 만들기</button></div>
     <p class="hint">옵시디언 말씀서재 폴더에 저장하거나, 복사해서 새 노트에 붙여넣으세요. 빈 칸(대응어·적용)은 직접 채우시면 됩니다.</p>
     ${slogFormHTML(state.studyKeys)}
     <pre class="md-prev">${esc(md)}</pre>`;
@@ -1646,7 +1648,8 @@ async function saveSlog() {
   if (state.mode === "chapter") drawList();
 }
 // 기록 화면: 전체 · 용도별 · 한 장(章)만
-function showSlog(f = {}) {
+async function showSlog(f = {}) {
+  OUTLINES_CACHE = (await idb.get("meta", "outlines")) || {};
   let list = state.slog.slice();
   if (f.b) list = f.c ? slogFor(f.b, f.c) : list.filter(e => fromKey(e.from)[0] <= f.b && fromKey(e.to)[0] >= f.b);
   if (f.use) list = list.filter(e => e.use === f.use);
@@ -1657,6 +1660,8 @@ function showSlog(f = {}) {
   const top = [...byBook.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8), max = top.length ? top[0][1] : 1;
   const ff = o => esc(JSON.stringify(o));
   let h = "";
+  const outs = Object.values(OUTLINES_CACHE || {}).sort((a, b) => b.updated - a.updated);
+  if (outs.length && !f.b && !f.use) h += `<div class="card"><h3>설교 개요 ${outs.length}개</h3><div class="list">${outs.slice(0, 8).map(o => `<button class="item" type="button" data-outline="${esc(o.id)}"><span class="ref">${esc(o.ref)} <small class="small">${new Date(o.updated).toLocaleDateString("ko-KR")}</small></span><span class="txt">${esc(o.title || "(제목 없음)")}</span></button>`).join("")}</div></div>`;
   if (!all.length) h += `<p class="hint">아직 기록이 없습니다. 절 아래 <b>연구</b>를 눌러 본문 연구 노트를 연 뒤, <b>사용 기록 남기기</b>에서 날짜와 용도를 저장하세요. 같은 본문을 또 설교하려 할 때 언제 썼는지 바로 보입니다.</p>`;
   else {
     h += `<div class="chips"><button class="chip" type="button" data-slogf="" aria-pressed="${!f.use && !f.b}">전체 ${all.length}</button>${byUse.map(([u, n]) => `<button class="chip" type="button" data-slogf="${ff({ use: u })}" aria-pressed="${f.use === u}">${esc(u)} ${n}</button>`).join("")}</div>`;
@@ -1673,7 +1678,7 @@ async function makeBackup() {
   const notes = (await idb.all("notes")).map(([k, v]) => [k, v]);
   const prefs = {}; for (const k of BK_KEYS) { const v = store.get(k, undefined); if (v !== undefined) prefs[k] = v; }
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^wb\.plan(Done|Start):/.test(k)) prefs[k.slice(3)] = store.get(k.slice(3)); } } catch {}
-  return { app: "원어서재", version: 1, at: new Date().toISOString(), notes, marks: [...state.marks], hls: state.hls, slog: state.slog, prefs };
+  return { app: "원어서재", version: 1, at: new Date().toISOString(), notes, marks: [...state.marks], hls: state.hls, slog: state.slog, outlines: (await idb.get("meta", "outlines")) || {}, prefs };
 }
 async function exportBackup() {
   const data = await makeBackup();
@@ -1701,6 +1706,7 @@ async function importBackup(file) {
     for (const m of data.marks || []) state.marks.add(+m);
     await idb.put("meta", "marks", [...state.marks]);
     if (data.hls) { for (const [k, c] of Object.entries(data.hls)) if (!state.hls[k]) state.hls[k] = c; await idb.put("meta", "hls", state.hls); }
+    if (data.outlines) { const cur = (await idb.get("meta", "outlines")) || {}; for (const [k, o] of Object.entries(data.outlines)) if (!cur[k] || (o.updated || 0) > (cur[k].updated || 0)) cur[k] = o; await idb.put("meta", "outlines", cur); }
     if (Array.isArray(data.slog)) { const ids = new Set(state.slog.map(e => e.id)); for (const e of data.slog) if (!ids.has(e.id)) state.slog.push(e); await idb.put("meta", "slog", state.slog); }
     const p = data.prefs || {};
     for (const k of ["copyDone", "planDone", ...Object.keys(p).filter(k => k.startsWith("planDone:"))]) if (Array.isArray(p[k])) store.set(k, [...new Set([...store.get(k, []), ...p[k]])]);
@@ -2270,6 +2276,149 @@ function saveCardImg() {
   cv.toBlob(b => b && shareFile(b, `말씀카드 ${cardImg.ref.replace(/:/g, "_")}.png`, "image/png"), "image/png");
 }
 
+// ---------- 신약의 구약 인용 (Bible Quotation Database, Luke Plant · 퍼블릭 도메인) ----------
+let QUOTES = null, QNT = null, QOT = null;
+async function loadQuotes() {
+  if (QUOTES) return QUOTES;
+  const q = await getJSON("data/quotes.json"), vc = await getJSON("data/vcount.json");
+  const nt = new Map(), ot = new Map();
+  const add = (m, [b, c1, v1, c2, v2], i) => { for (let c = c1; c <= c2; c++) for (let v = c === c1 ? v1 : 1; v <= (c === c2 ? v2 : vc[b-1][c-1]); v++) { const k = refKey(b, c, v); if (!m.has(k)) m.set(k, []); m.get(k).push(i); } };
+  q.forEach(([a, o], i) => { add(nt, a, i); add(ot, o, i); });
+  QNT = nt; QOT = ot; QUOTES = q;
+  return q;
+}
+const quotesAt = key => { if (!QUOTES) return []; const b = fromKey(key)[0]; return (b >= 40 ? QNT : QOT).get(key) || []; };
+const rangeKeys = async ([b, c1, v1, c2, v2], max = 8) => { const out = []; for (let c = c1; c <= c2 && out.length < max; c++) { const n = c === c2 ? v2 : await verseCount(b, c); for (let v = c === c1 ? v1 : 1; v <= n && out.length < max; v++) out.push([b, c, v]); } return out; };
+const rangeStr = r => `${BOOKS[r[0]-1][1]} ${refLabel(r)}`;
+const FUNC = /^(T-|CONJ|PREP|PRT|P-|COND|ADV-?I?$|INJ|D-)/;
+const sNorm = s => String(s || "").slice(0, 5);
+async function showQuotes(key, pairs) {
+  await loadQuotes();
+  pairs = pairs || quotesAt(key);
+  const [kb] = key ? fromKey(key) : [0];
+  let h = `<p class="small">${key ? (kb >= 40 ? "이 절이 인용·암시하는 구약 본문" : "이 절을 인용·암시하는 신약 본문") + ` ${pairs.length}곳 · ` : ""}<b class="q-d">직접 인용</b>은 본문을 그대로 옮긴 것, <b class="q-a">암시</b>는 표현이나 생각을 끌어온 것입니다.</p>`;
+  for (const i of pairs.slice(0, 12)) {
+    const [nt, ot, direct] = QUOTES[i];
+    const ntK = await rangeKeys(nt), otK = await rangeKeys(ot);
+    const txt = async ks => (await Promise.all(ks.map(async ([b, c, v]) => { const k = await korText(b, c, v); return `<sup>${c}:${v}</sup>${esc(k ? k.x : "")}`; }))).join(" ");
+    // 헬라어 비교: 신약 원문 ↔ 70인역, 같은 낱말(내용어)에 표시
+    const ntW = [], lxW = [];
+    for (const [b, c, v] of ntK) { try { ntW.push(...((await loadBook(b))[c][v] || [])); } catch {} }
+    for (const [b, c, v] of otK) { try { lxW.push(...((await loadLxx(b))[c] || {})[v] || []); } catch {} }
+    const lxS = new Set(lxW.filter(x => !FUNC.test(x[2] || "")).map(x => sNorm(x[1])));
+    const ntS = new Set(ntW.filter(w => !FUNC.test(w[4] || "")).map(w => sNorm(w[3])));
+    const ntContent = ntW.filter(w => !FUNC.test(w[4] || ""));
+    const same = ntContent.filter(w => lxS.has(sNorm(w[3]))).length;
+    const pct = ntContent.length && lxW.length ? Math.round(same / ntContent.length * 100) : null;
+    h += `<div class="card quote-card"><div class="row"><span class="${direct ? "q-d" : "q-a"}">${direct ? "직접 인용" : "암시"}</span>${pct !== null ? `<span class="small">70인역과 같은 낱말 ${pct}%</span>` : ""}</div>
+      <div class="q-grid">
+        <div><h4><button class="linklike" type="button" data-go="${nt[0]}.${nt[1]}.${nt[2]}">${esc(rangeStr(nt))}</button> 신약</h4><p class="q-t">${await txt(ntK)}</p></div>
+        <div><h4><button class="linklike" type="button" data-go="${ot[0]}.${ot[1]}.${ot[2]}">${esc(rangeStr(ot))}</button> 구약</h4><p class="q-t">${await txt(otK)}</p></div>
+      </div>
+      ${ntW.length || lxW.length ? `<details class="q-gr"><summary>헬라어로 비교 (신약 원문 ↔ 70인역) · 같은 낱말은 밑줄</summary>
+        <p class="gr" lang="grc"><b>신약</b> ${ntW.map(w => `<span class="${!FUNC.test(w[4] || "") && lxS.has(sNorm(w[3])) ? "q-same" : ""}">${esc(plainW(w[0]).replace(/¶/g, ""))}</span>`).join(" ") || "—"}</p>
+        <p class="gr" lang="grc"><b>70인역</b> ${lxW.map(x => `<span class="${!FUNC.test(x[2] || "") && ntS.has(sNorm(x[1])) ? "q-same" : ""}">${esc(x[0])}</span>`).join(" ") || "연결된 70인역 본문 없음"}</p>
+        <p class="small">같은 낱말이 많으면 신약 기자가 70인역을 따라 인용했을 가능성이 크고, 적으면 히브리어 본문을 직접 옮겼거나 자유롭게 인용했을 수 있습니다. (긴 본문은 앞 8절까지만 비교)</p></details>` : ""}
+    </div>`;
+  }
+  if (pairs.length > 12) h += `<p class="small">처음 12곳만 보여 줍니다.</p>`;
+  h += `<p class="small">인용 목록: Bible Quotation Database (Luke Plant, 퍼블릭 도메인; bible-researcher.com, kalvesmaki.com 자료 정리)</p>`;
+  openSheet(key ? `${refStr(...fromKey(key))} · 인용` : "구약 인용", h, { full: true, push: !key });
+}
+async function showQuoteIndex(f = "1") {
+  await loadQuotes();
+  const list = QUOTES.map((q, i) => [q, i]).filter(([q]) => f !== "1" || q[2]);
+  const h = `<div class="chips"><button class="chip" type="button" data-qf="1" aria-pressed="${f === "1"}">직접 인용 ${QUOTES.filter(q => q[2]).length}</button><button class="chip" type="button" data-qf="all" aria-pressed="${f !== "1"}">암시 포함 전체 ${QUOTES.length}</button></div>
+    <p class="hint">신약 순서입니다. 구약 본문을 열면 그 절의 <b>신약↗</b> 버튼으로 어디에서 인용됐는지도 볼 수 있습니다.</p>
+    <div class="list">${list.map(([[nt, ot, d], i]) => `<button class="item" type="button" data-qpair="${i}"><span class="ref">${esc(rangeStr(nt))} <small class="small">← ${esc(rangeStr(ot))}</small></span><span class="txt small">${d ? "직접 인용" : "암시"}</span></button>`).join("")}</div>`;
+  openSheet("신약의 구약 인용", h, { full: true });
+}
+
+// ---------- 설교 개요 작성기 ----------
+let curOutline = "", lastOutlineField = null, OUTLINES_CACHE = null, outlineTimer = null;
+const getOutline = async id => ((await idb.get("meta", "outlines")) || {})[id] || null;
+// 본문 핵심 원어 (연구 노트와 같은 기준)
+async function keyWordsOf(keys, max = 6) {
+  const [b0] = fromKey(keys[0]), lang = isOT(b0) ? "H" : "G";
+  const [lex, conc, vlem] = await Promise.all([loadLex(lang), loadConc(lang).catch(() => ({})), getJSON("data/vlem.json").catch(() => ({}))]);
+  const counts = new Map(), first = new Map();
+  for (const key of keys) {
+    const [b, c, v] = fromKey(key);
+    let ws = null; try { ws = (await loadBook(b))[c][v]; } catch {}
+    const content = new Set((vlem[b] && vlem[b][c] && vlem[b][c][v]) || []);
+    for (const w of ws || []) if (content.has(w[3])) { counts.set(w[3], (counts.get(w[3]) || 0) + 1); if (!first.has(w[3])) first.set(w[3], { w, b }); }
+  }
+  const score = ([s, n]) => { const df = (conc[s] || []).length || 1; return n * 1.5 - Math.abs(Math.log(df) - Math.log(120)) * 0.6 - (df > 1200 ? 3 : 0); };
+  return [...counts.entries()].filter(([s]) => ((conc[s] || []).length || 1) <= 1200).sort((a, b) => score(b) - score(a)).slice(0, max)
+    .map(([s, n]) => { const { w, b } = first.get(s); return { surf: plainW(w[0]).replace(/[,.;:··;׃־]+$/g, ""), pron: korOf(w, b), ko: koOr(koWord(w, b), w[2]), s, n }; });
+}
+// 본문을 대지 수만큼 나눈 절 구간
+function splitPoints(keys, n = 3) {
+  if (keys.length < 2) return [keys];
+  n = Math.min(n, keys.length);
+  return Array.from({ length: n }, (_, i) => keys.slice(Math.floor(i * keys.length / n), Math.floor((i + 1) * keys.length / n)));
+}
+async function showOutline(keys, id) {
+  let o;
+  if (id) o = await getOutline(id);
+  else {
+    keys = [...keys].sort((a, b) => a - b);
+    id = `${keys[0]}-${keys[keys.length - 1]}`;
+    o = await getOutline(id);
+    if (!o) o = { id, from: keys[0], to: keys[keys.length - 1], ref: refRange(keys), title: "", big: "", intro: "", points: splitPoints(keys).map(g => ({ h: "", refs: refRange(g), body: "" })), adult: "", youth: "", intl: "", close: "", updated: Date.now() };
+  }
+  if (!o) return toast("개요를 찾지 못했습니다");
+  curOutline = o.id; lastOutlineField = null;
+  const ks = []; { let [b, c, v] = fromKey(o.from); const [b2, c2, v2] = fromKey(o.to); for (let i = 0; i < 40; i++) { ks.push(refKey(b, c, v)); if (b === b2 && c === c2 && v === v2) break; v++; if (v > await verseCount(b, c)) { v = 1; c++; if (c > BOOKS[b-1][2]) { c = 1; b++; } } } }
+  // 참고 자료: 핵심 원어 · 관주 · 병행 · 구약 인용
+  const words = await keyWordsOf(ks).catch(() => []);
+  const refs = [];
+  for (const key of ks) { const [b, c, v] = fromKey(key); try { for (const r of ((await loadXref(b))[c] || {})[v] || []) { const k = refKey(r[0], r[1], r[2]); if (!ks.includes(k) && !refs.some(x => refKey(x[0], x[1], x[2]) === k)) refs.push(r); if (refs.length >= 8) break; } } catch {} if (refs.length >= 8) break; }
+  await loadQuotes().catch(() => {}); if (ks.some(k => fromKey(k)[0] >= 40 && fromKey(k)[0] <= 43)) await loadHarmony().catch(() => {});
+  const qs = [...new Set(ks.flatMap(quotesAt))].slice(0, 4), ps = [...new Set(ks.flatMap(parSecs))].slice(0, 3);
+  const ref = (label, text) => `<button class="chip ol-ref" type="button" data-olref="${esc(label + (text ? " " + text : ""))}">${esc(label)}</button>`;
+  let refH = "";
+  if (words.length) refH += `<p class="small">핵심 원어 (누르면 지금 쓰는 칸에 넣기)</p><div class="chips">${words.map(w => ref(`${w.surf} (${w.pron}) ${w.ko}`, "")).join("")}</div>`;
+  if (refs.length) { refH += `<p class="small">관주</p><div class="chips">`; for (const [b, c, v] of refs) { const k = await korText(b, c, v); refH += ref(refStr(b, c, v), k ? k.x : ""); } refH += `</div>`; }
+  if (qs.length) refH += `<p class="small">구약 인용</p><div class="chips">${qs.map(i => { const [nt, ot] = QUOTES[i]; return ref(`${rangeStr(ot)} → ${rangeStr(nt)}`, ""); }).join("")}</div>`;
+  if (ps.length) refH += `<p class="small">복음서 병행</p><div class="chips">${ps.map(i => ref(`§${HARM[i].n} ${HARM[i].t}: ${HARM[i].r.filter(r => r[0] <= 43).map(rangeStr).join(" · ")}`, "")).join("")}</div>`;
+  const ta = (id, label, val, ph, rows = 3) => `<label class="field"><span class="small">${label}</span><textarea id="${id}" rows="${rows}" placeholder="${esc(ph)}">${esc(val)}</textarea></label>`;
+  const h = `<div class="outline-form">
+    <label class="field"><span class="small">설교 제목</span><input type="text" id="oTitle" value="${esc(o.title)}" placeholder="예: 세상을 이처럼 사랑하사" autocomplete="off"></label>
+    ${ta("oBig", "중심 메시지 (한 문장)", o.big, "이 본문이 오늘 우리에게 말하는 한 가지", 2)}
+    ${ta("oIntro", "서론", o.intro, "관심 끌기 · 본문 배경 · 문제 제기")}
+    ${o.points.map((p, i) => `<div class="card ol-pt"><h3>${i + 1}대지 <span class="small">${esc(p.refs)}</span></h3>
+      <input type="text" class="ol-h" data-pi="${i}" value="${esc(p.h)}" placeholder="대지 문장 (예: 하나님은 먼저 사랑하신다)" autocomplete="off">
+      <textarea class="ol-b" data-pi="${i}" rows="4" placeholder="설명 · 원어 · 관주 · 예화">${esc(p.body)}</textarea></div>`).join("")}
+    <div class="card"><h3>적용</h3>${ta("oAdult", "성인", o.adult, "", 2)}${ta("oYouth", "중등부", o.youth, "학교·친구·가정에서", 2)}${ta("oIntl", "유학생 (쉬운 한국어)", o.intl, "짧고 쉬운 문장으로", 2)}</div>
+    ${ta("oClose", "결론과 기도", o.close, "")}
+  </div>
+  <details class="card ol-refs" open><summary><b>참고 자료</b> · 누르면 마지막으로 쓰던 칸에 들어갑니다</summary>${refH || `<p class="small">참고 자료가 없습니다.</p>`}</details>
+  <div class="actions"><button class="btn" type="button" data-act="outlineShare">말씀서재로 보내기 (.md)</button><button class="btn ghost" type="button" data-act="outlineCopy">마크다운 복사</button><button class="btn ghost" type="button" data-act="outlineLog">📋 오늘 설교로 기록</button><button class="btn plain" type="button" data-act="outlineDel">지우기</button></div>
+  <p class="small">쓰는 대로 이 휴대폰에 저장됩니다. 백업 파일에도 들어갑니다.</p>`;
+  if (!(await getOutline(o.id))) { const all = (await idb.get("meta", "outlines")) || {}; all[o.id] = o; await idb.put("meta", "outlines", all); }
+  openSheet(`설교 개요 · ${o.ref}`, h, { full: true, push: true });
+}
+function outlineChanged() {
+  clearTimeout(outlineTimer);
+  outlineTimer = setTimeout(async () => {
+    const all = (await idb.get("meta", "outlines")) || {}, o = all[curOutline]; if (!o) return;
+    const val = id => ($("#" + id) || {}).value ?? "";
+    Object.assign(o, { title: val("oTitle"), big: val("oBig"), intro: val("oIntro"), adult: val("oAdult"), youth: val("oYouth"), intl: val("oIntl"), close: val("oClose"), updated: Date.now() });
+    document.querySelectorAll(".ol-h").forEach(x => o.points[+x.dataset.pi].h = x.value);
+    document.querySelectorAll(".ol-b").forEach(x => o.points[+x.dataset.pi].body = x.value);
+    all[curOutline] = o; await idb.put("meta", "outlines", all);
+  }, 400);
+}
+function outlineMd(o) {
+  const q = t => t ? t.trim() + "\n" : "\n";
+  let md = `---\n본문: ${o.ref}\n날짜: ${today()}\n도구: 원어서재\n용도: 설교\n제목: ${o.title || ""}\n태그: [설교, 말씀서재]\n---\n\n# ${o.title || o.ref + " 설교"}\n\n> 본문: ${o.ref}\n\n`;
+  md += `## 중심 메시지\n\n${q(o.big)}\n## 서론\n\n${q(o.intro)}\n`;
+  o.points.forEach((p, i) => { md += `## ${i + 1}. ${p.h || "(대지)"} (${p.refs})\n\n${q(p.body)}\n`; });
+  md += `## 적용\n\n- 성인: ${o.adult.trim()}\n- 중등부: ${o.youth.trim()}\n- 유학생: ${o.intl.trim()}\n\n## 결론과 기도\n\n${q(o.close)}`;
+  return md;
+}
+
 // ---------- 시트 ----------
 let sheetStack = [];
 function openSheet(title, html, opts = {}) {
@@ -2313,6 +2462,7 @@ document.addEventListener("click", async e => {
     if (d.tool === "tts") return speakKeys(state.list.map(r => refKey(...r)).filter(k => k >= key));
     if (d.tool === "study") return showStudy([key]);
     if (d.tool === "par") return showParallel(parSecs(key)[0], key);
+    if (d.tool === "quote") return showQuotes(key);
     if (d.tool === "copy") {
       const [b, c, v] = fromKey(key); const k = await korText(b, c, v);
       let txt = k ? k.x : ""; if (!txt) { try { txt = (await loadEn(b))[c][v]; } catch {} }
@@ -2346,6 +2496,10 @@ document.addEventListener("click", async e => {
   }
   if (d.slogf !== undefined) return showSlog(d.slogf ? JSON.parse(d.slogf) : {});
   if (d.par !== undefined) return showParallel(+d.par, 0, true);
+  if (d.qpair !== undefined) return showQuotes(0, [+d.qpair]);
+  if (d.qf !== undefined) return showQuoteIndex(d.qf);
+  if (d.olref) { const ta = lastOutlineField || $("#oBig"); if (ta) { ta.value = (ta.value ? ta.value.replace(/\s+$/, "") + "\n" : "") + d.olref; ta.dispatchEvent(new Event("input", { bubbles: true })); toast("넣었습니다"); } return; }
+  if (d.outline) return showOutline(null, d.outline);
   if (d.imgcard) return showCardMaker(+d.imgcard);
   if (d.cstyle) { cardImg.style = d.cstyle; store.set("cardStyle", d.cstyle); return renderCardImg(); }
   if (d.csize) { cardImg.size = d.csize; store.set("cardSize", d.csize); return renderCardImg(); }
@@ -2378,6 +2532,7 @@ document.addEventListener("click", async e => {
     if (d.pad === "cards") return showCards();
     if (d.pad === "slog") return showSlog();
     if (d.pad === "harm") return showHarmonyIndex();
+    if (d.pad === "quotes") return showQuoteIndex("1");
     if (d.pad === "osearch") return showOSearch();
     return setPad(d.pad);
   }
@@ -2441,6 +2596,11 @@ document.addEventListener("click", async e => {
     case "backup": return exportBackup();
     case "studyList": return showStudy(state.list.map(r => refKey(...r)));
     case "slogSave": return saveSlog();
+    case "outlineNew": return showOutline(state.studyKeys);
+    case "outlineShare": { const o = await getOutline(curOutline); if (o) shareFile(outlineMd(o), `${o.ref.replace(/[:\s]/g, m => m === ":" ? "_" : " ")} 설교개요.md`); return; }
+    case "outlineCopy": { const o = await getOutline(curOutline); try { await navigator.clipboard.writeText(outlineMd(o)); toast("복사했습니다. 옵시디언에 붙여넣으세요."); } catch { toast("복사가 막혀 있습니다"); } return; }
+    case "outlineLog": { const o = await getOutline(curOutline); if (!o) return; const e = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), from: o.from, to: o.to, ref: o.ref, date: today(), use: "설교", memo: o.title || "", at: Date.now() }; state.slog.push(e); await idb.put("meta", "slog", state.slog); toast("오늘 설교로 기록했습니다"); return drawList(); }
+    case "outlineDel": { if (t.dataset.confirm !== "1") { t.dataset.confirm = "1"; t.textContent = "한 번 더 누르면 지웁니다"; return; } const all = (await idb.get("meta", "outlines")) || {}; delete all[curOutline]; await idb.put("meta", "outlines", all); toast("개요를 지웠습니다"); sheetStack = []; return closeSheet(); }
     case "cmpMore": return showCmpPicker();
     case "splitBtn": state.split = !state.split; store.set("split", state.split); t.setAttribute("aria-pressed", String(state.split)); if (state.split && state.cmps.length === 1) toast("대조 역본을 단으로 나란히 보여 줍니다. ＋로 역본을 더 고를 수 있습니다"); return drawList();
     case "cardSave": return saveCardImg();
@@ -2487,8 +2647,10 @@ document.addEventListener("change", e => {
 document.addEventListener("input", e => {
   if (e.target.classList.contains("copyin")) return checkCopy(e.target);
   if (e.target.id === "cardText") return renderCardImg();
+  if (e.target.closest && e.target.closest(".outline-form")) return outlineChanged();
   if (e.target.id === "fs") { state.fs = +e.target.value; store.set("fs", state.fs); applyFs(); $("#fsv").textContent = state.fs + "px"; }
 });
+document.addEventListener("focusin", e => { if (e.target.closest && e.target.closest(".outline-form") && e.target.matches("textarea")) lastOutlineField = e.target; });
 window.addEventListener("popstate", () => { if (!$("#sheet").hidden) { sheetStack = []; hideSheet(); } });
 function applyFs() { document.documentElement.style.setProperty("--fs", state.fs + "px"); }
 

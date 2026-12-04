@@ -27,4 +27,6 @@ https://github.com/STEPBible/STEPBible-Data
 
 복음서 대조표: **A. T. Robertson, A Harmony of the Gospels (1922)** — 퍼블릭 도메인 (Project Gutenberg #36264). 사건 185개의 장절을 옮기고 제목은 한국어로 새로 붙였습니다(data/harmony.json).
 
+신약의 구약 인용: **Bible Quotation Database** (Luke Plant, https://github.com/spookylukey/bible-quotation-database) — 퍼블릭 도메인. 신약→구약 806쌍(직접 인용 327)을 앱용으로 옮겼습니다(data/quotes.json).
+
 SQLite 읽기: [sql.js](https://github.com/sql-js/sql.js) (MIT).

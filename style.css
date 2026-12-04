@@ -381,3 +381,26 @@ a.btn{text-decoration:none;display:inline-block}
 /* 읽기표 */
 .plan-chips{margin:0 0 8px}
 .plan-start{display:flex;gap:8px;align-items:center;margin:0 0 10px;flex-wrap:wrap}
+
+/* 구약 인용 */
+.vt.qt{color:var(--he);font-weight:700;font-size:.8rem}
+.q-d,.q-a{font-size:.75rem;font-weight:700;padding:1px 8px;border-radius:999px}
+.q-d{background:var(--accent);color:var(--accent-ink)}
+.q-a{border:1px solid var(--line);color:var(--muted)}
+.quote-card .row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.q-grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media (min-width:700px){.q-grid{grid-template-columns:1fr 1fr}}
+.q-grid h4{margin:0 0 4px;font-size:.8rem;color:var(--muted)}
+.q-t{font-family:var(--f-ko);margin:0;line-height:1.65;word-break:keep-all}
+.q-t sup{color:var(--accent);font-size:.65em;margin:0 2px}
+.q-gr summary{cursor:pointer;font-size:.85rem;color:var(--accent)}
+.q-gr .gr{font-family:var(--f-gr);font-size:1.05rem;line-height:1.8;margin:6px 0}
+.q-gr .gr b{font-family:var(--f-ui);font-size:.7rem;color:var(--muted);margin-right:6px}
+.q-same{text-decoration:underline 2px var(--accent);text-underline-offset:4px}
+/* 설교 개요 */
+.outline-form{display:grid;gap:10px}
+.outline-form input,.outline-form textarea{width:100%}
+.outline-form textarea{min-height:4.5em}
+.ol-pt h3{margin:0}
+.ol-refs summary{cursor:pointer}
+.ol-ref{text-align:left;max-width:100%;white-space:normal}
