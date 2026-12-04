@@ -404,3 +404,11 @@ a.btn{text-decoration:none;display:inline-block}
 .ol-pt h3{margin:0}
 .ol-refs summary{cursor:pointer}
 .ol-ref{text-align:left;max-width:100%;white-space:normal}
+
+.q-lab{margin:8px 0 2px;font-size:.72rem;color:var(--muted);font-weight:700}
+.q-words{display:flex;flex-wrap:wrap;gap:6px 4px}
+.qw{display:inline-flex;flex-direction:column;align-items:center;padding:2px 4px;border-radius:6px;min-width:2.5em}
+.qw .qg{font-family:var(--f-gr);font-size:1.05rem;line-height:1.3}
+.qw .qp{font-size:.66rem;color:var(--accent);line-height:1.2}
+.qw .qk{font-family:var(--f-ko);font-size:.72rem;color:var(--muted);line-height:1.25;max-width:6.5em;text-align:center;word-break:keep-all}
+.qw.q-same{text-decoration:none;background:color-mix(in srgb,var(--accent) 20%,transparent);box-shadow:inset 0 -2px 0 var(--accent)}

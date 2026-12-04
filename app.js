@@ -1064,7 +1064,7 @@ const PADS = {
 };
 const loadLxx = b => getJSON(`data/lxx/${String(b).padStart(2, "0")}.json`);
 
-const APP_VER = "23";
+const APP_VER = "24";
 function showMenu() {
   const items = [["home", "⌂", "본문 (홈)"], ["inter", "≡", "인터리니어 패드"], ["tts", "♪", "TTS 패드"], ["copy", "✍", "필사 패드"], ["kateta", "❝", "카테타 패드 (주석)"], ["names", "☺", "인물·지명 사전"], ["cards", "▣", "암송 카드"], ["osearch", "ℵ", "원어로 찾기"],
     ["plan", "▦", "연간 읽기표"], ["harm", "☷", "복음서 대조표"], ["quotes", "❞", "신약의 구약 인용"], ["slog", "📋", "설교·공과 기록"], ["notes", "✎", "묵상 노트"], ["marks", "⚑", "저장 목록 (북마크)"]];
@@ -2292,6 +2292,8 @@ const rangeKeys = async ([b, c1, v1, c2, v2], max = 8) => { const out = []; for 
 const rangeStr = r => `${BOOKS[r[0]-1][1]} ${refLabel(r)}`;
 const FUNC = /^(T-|CONJ|PREP|PRT|P-|COND|ADV-?I?$|INJ|D-)/;
 const sNorm = s => String(s || "").slice(0, 5);
+// 낱말 하나: 헬라어 / 한글 발음 / 뜻 (같은 낱말은 밑줄)
+const qWord = (gr, pron, ko, same) => `<span class="qw${same ? " q-same" : ""}"><span class="qg">${esc(gr)}</span><span class="qp">${esc(pron)}</span><span class="qk">${esc(String(ko || "").split("/")[0])}</span></span>`;
 async function showQuotes(key, pairs) {
   await loadQuotes();
   pairs = pairs || quotesAt(key);
@@ -2315,9 +2317,9 @@ async function showQuotes(key, pairs) {
         <div><h4><button class="linklike" type="button" data-go="${nt[0]}.${nt[1]}.${nt[2]}">${esc(rangeStr(nt))}</button> 신약</h4><p class="q-t">${await txt(ntK)}</p></div>
         <div><h4><button class="linklike" type="button" data-go="${ot[0]}.${ot[1]}.${ot[2]}">${esc(rangeStr(ot))}</button> 구약</h4><p class="q-t">${await txt(otK)}</p></div>
       </div>
-      ${ntW.length || lxW.length ? `<details class="q-gr"><summary>헬라어로 비교 (신약 원문 ↔ 70인역) · 같은 낱말은 밑줄</summary>
-        <p class="gr" lang="grc"><b>신약</b> ${ntW.map(w => `<span class="${!FUNC.test(w[4] || "") && lxS.has(sNorm(w[3])) ? "q-same" : ""}">${esc(plainW(w[0]).replace(/¶/g, ""))}</span>`).join(" ") || "—"}</p>
-        <p class="gr" lang="grc"><b>70인역</b> ${lxW.map(x => `<span class="${!FUNC.test(x[2] || "") && ntS.has(sNorm(x[1])) ? "q-same" : ""}">${esc(x[0])}</span>`).join(" ") || "연결된 70인역 본문 없음"}</p>
+      ${ntW.length || lxW.length ? `<details class="q-gr"><summary>헬라어로 비교 (신약 원문 ↔ 70인역) · 낱말마다 발음·뜻 · 같은 낱말은 밑줄</summary>
+        <p class="q-lab">신약 원문</p><div class="q-words" lang="grc">${ntW.map(w => qWord(plainW(w[0]).replace(/¶/g, ""), KOR.grk(w[0]), koOr(koWord(w, ntK[0][0]), w[2]), !FUNC.test(w[4] || "") && lxS.has(sNorm(w[3])))).join("") || "—"}</div>
+        <p class="q-lab">70인역</p><div class="q-words" lang="grc">${lxW.map(x => qWord(x[0], KOR.grk(x[0]), GKO[x[1]] || GKO[sNorm(x[1])] || "", !FUNC.test(x[2] || "") && ntS.has(sNorm(x[1])))).join("") || "연결된 70인역 본문 없음"}</div>
         <p class="small">같은 낱말이 많으면 신약 기자가 70인역을 따라 인용했을 가능성이 크고, 적으면 히브리어 본문을 직접 옮겼거나 자유롭게 인용했을 수 있습니다. (긴 본문은 앞 8절까지만 비교)</p></details>` : ""}
     </div>`;
   }
